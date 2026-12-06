@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { decide } from "./changeset-check.mjs";
-import { guard } from "../release/guard.mjs";
+import { guard, checkActionPairing } from "../release/guard.mjs";
 
 const none = { added: [], changed: [], labels: [], headRef: "feat" };
 
@@ -41,4 +41,17 @@ test("guard accepts 0.x and rejects 1.x or a major changeset", () => {
 });
 test("guard passes on this repository", () => {
   assert.deepEqual(guard(resolve(import.meta.dirname, "../..")), []);
+});
+test("changesets/action major matches the @changesets/cli major in this repository", () => {
+  assert.deepEqual(checkActionPairing(resolve(import.meta.dirname, "../..")), []);
+});
+test("a mismatched action and CLI major is reported", () => {
+  const root = mkdtempSync(join(tmpdir(), "pair-"));
+  mkdirSync(join(root, ".github/workflows"), { recursive: true });
+  const sha = "a".repeat(40);
+  writeFileSync(join(root, ".github/workflows/release.yml"), `- uses: changesets/action@${sha} # v2.1.2\n`);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { "@changesets/cli": "^2.29.0" } }));
+  assert.equal(checkActionPairing(root).length, 1);
+  writeFileSync(join(root, ".github/workflows/release.yml"), `- uses: changesets/action@${sha} # v1.9.0\n`);
+  assert.deepEqual(checkActionPairing(root), []);
 });
