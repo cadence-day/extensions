@@ -1,0 +1,8 @@
+{
+  "name": "@cadence-day/extensions-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Cadence extensions SDK: types, defineExtension and the capability catalogue.",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/cadence-day/extensions.git", "directory": "packages/sdk" }
+}
