@@ -32,11 +32,13 @@
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
-    "react": "^19.0.0"
+    "react": "^19.0.0",
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp manifest.schema.json dist/manifest.schema.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
   },
   "publishConfig": {
     "access": "public",

@@ -36,8 +36,13 @@ describe("fake host", () => {
   });
 
   it("shows an empty state, not an error, when there is no data", async () => {
-    const host = createFakeHost(dayPeek, { data: {} });
+    const host = createFakeHost(dayPeek, { data: { "calendar.events": [] } });
     expect(await render(host.renderWidget("next-event", { ctx })!)).toMatchObject({ type: "sdk-Empty", props: { reasonKey: "ext.day-peek.none" } });
+  });
+
+  it("like the engine, never calls select when nothing it asked for came back", async () => {
+    const host = createFakeHost(dayPeek, { data: {} });
+    expect(await render(host.renderWidget("next-event", { ctx })!)).toMatchObject({ type: "sdk-Empty", props: { reasonKey: "no-data" } });
   });
 
   it("leaves the widget absent when its capability is not granted", () => {

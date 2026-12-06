@@ -39,6 +39,41 @@ A new capability, SDK primitive or manifest field needs an engine change in the
 closed app, so it cannot be added by a pull request alone. Open an issue
 describing the use case first; a maintainer decides.
 
+### Interaction, windows, colour and strings (SDK 1.1.0)
+
+These need `"engine": { "sdk": "^1.1.0" }` in `manifest.json`; an app on an
+older SDK refuses the extension rather than crashing on it.
+
+- **Presses are data, not functions.** `Button` and `Card` take
+  `onPress={{ action: "openDetail", params }}` (a widget whose manifest entry
+  has `hasDetail: true`) or `onPress={{ action: "setParams", params }}` (the
+  detail sheet). The engine checks and copies the press and runs its own
+  `openDetail` or `setParams`; none of your code runs on a tap. `params` is
+  plain JSON (no functions, dates or `undefined`), at most 4 levels deep and
+  1024 characters. A press in the wrong place, or malformed, does nothing.
+  With `hasDetail: true`, a tap on the card's own chrome opens the detail
+  sheet with no params.
+- **Two windows per capability.** `window` is what widgets see;
+  `detailWindow` (optional) is what the detail sheet sees, and must be at
+  least as wide (`fragment` < `day` < `lastDays`). For example the Calendar
+  asks for `fragment` plus a `day` detail window.
+- **Which day.** A `day` detail window reads `params.dayOffset` from the
+  query: whole days relative to the fragment's day, clamped by the engine to
+  the 7 days ending on it (`clampDayOffset`), never later. Use the SDK's
+  `clampDayOffset` and `startOfLocalDay` in `select` so your sheet agrees with
+  the engine.
+- **Colour from data.** `ui.Swatch color={row.calendarColor}` or
+  `ui.Row swatch={...}` draws a small dot. Only a colour token or a `#rgb` /
+  `#rrggbb` / `#rrggbbaa` value is drawn; anything else is grey. Text and
+  layout colours stay tokens.
+- **Strings.** Components receive `t(key, vars)`, resolved from your
+  manifest's `locales` (the user's locale, then its language, then `en`).
+  Extra tables such as `"fr"` may hold only keys that `en` has.
+
+Test all of it with `createFakeHost(ext, { sources, now })`: `renderWidget`,
+`pressWidget`, `openDetail` and the returned sheet's `press`, `setParams`
+and `element()` run the same rules as the app.
+
 ## Pull requests
 
 1. Fork, branch from `main`, keep the change small (one extension or one topic).
