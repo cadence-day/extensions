@@ -1,7 +1,7 @@
 {
   "name": "@cadence-day/extensions-sdk",
   "version": "0.0.0",
-  "private": true,
+  "private": false,
   "description": "The Cadence extensions SDK: types, defineExtension and the capability catalogue.",
   "license": "Apache-2.0",
   "repository": {
@@ -10,16 +10,22 @@
     "directory": "packages/sdk"
   },
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./manifest.schema.json": "./manifest.schema.json",
-    "./types": "./src/types.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "default": "./dist/types.js"
+    },
+    "./manifest.schema.json": "./dist/manifest.schema.json",
+    "./package.json": "./package.json"
   },
   "files": [
-    "src",
-    "manifest.schema.json"
+    "dist"
   ],
   "peerDependencies": {
     "react": ">=18"
@@ -29,6 +35,11 @@
     "react": "^19.0.0"
   },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp manifest.schema.json dist/manifest.schema.json",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

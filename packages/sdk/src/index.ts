@@ -1,2 +1,2 @@
-export * from "./types";
-export { defineExtension } from "./define";
+export * from "./types.js";
+export { defineExtension } from "./define.js";

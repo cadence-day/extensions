@@ -4,9 +4,17 @@
   "private": true,
   "description": "The Cadence extensions SDK and reference extensions (workspace root, never published).",
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "git+https://github.com/cadence-day/extensions.git" },
-  "engines": { "node": ">=22" },
-  "workspaces": ["packages/*", "extensions/*"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cadence-day/extensions.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "extensions/*"
+  ],
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck --workspaces --if-present",
@@ -14,9 +22,15 @@
     "check:manifest": "node scripts/ci/ext-checks.mjs manifest",
     "check:scan": "node scripts/ci/ext-checks.mjs scan",
     "test:fake-host": "node scripts/ci/ext-checks.mjs fake-host",
-    "dco": "node scripts/ci/dco-check.mjs"
+    "dco": "node scripts/ci/dco-check.mjs",
+    "build": "npm run build -w packages/sdk && npm run build -w packages/testing && npm run build -w packages/check",
+    "changeset": "changeset",
+    "release": "changeset publish",
+    "release:guard": "node scripts/release/guard.mjs",
+    "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.29.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "eslint": "^10.16.0",

@@ -7,12 +7,13 @@ these packages; it never downloads extension code at run time.
 
 | Path | What | Status |
 | --- | --- | --- |
-| `packages/sdk` | `@cadence-day/extensions-sdk`: types, `defineExtension`, the capability catalogue | placeholder, extracted in R2 |
-| `packages/testing` | `@cadence-day/extensions-testing`: fake host, fixtures, preview | placeholder, R2 |
-| `packages/check` | `@cadence-day/extensions-check`: manifest validator and source scan | placeholder, R2 |
+| `packages/sdk` | `@cadence-day/extensions-sdk`: types, `defineExtension`, the capability catalogue | publishable, `0.x` |
+| `packages/testing` | `@cadence-day/extensions-testing`: fake host and preview | publishable, `0.x` |
+| `packages/check` | `@cadence-day/extensions-check`: manifest validator and source scan | publishable, `0.x` |
 | `extensions/*` | one package per extension (`@cadence-day/ext-<id>`) | reference extensions arrive in E1 to E3 |
 
-Nothing here is published yet. An extension reads only the data its manifest
+The three packages are published to npm as built JavaScript plus `.d.ts`
+(`dist/`), with provenance, from one fixed `0.x` version. An extension reads only the data its manifest
 declares, through the SDK, and has no network, secret, write or native access.
 
 ## Develop
@@ -21,12 +22,22 @@ Node 22, npm workspaces.
 
 ```bash
 npm ci --ignore-scripts
+npm run build          # packages resolve each other through dist/
 npm run lint && npm run typecheck && npm test
 npm run check:manifest && npm run check:scan && npm run test:fake-host
 ```
 
-The last three are named stubs until the SDK lands. They pass only while the
-repo holds no extension.
+The last three run the built `packages/check` and `packages/testing` over
+every extension; they pass vacuously while the repo holds none.
+
+## Releases
+
+Every PR that changes package or extension source carries a changeset
+(`npm run changeset`). After merges, a bot keeps one **Version packages** PR
+open. When the owner merges it, the release workflow publishes the three
+packages to npm with provenance, tags, and creates GitHub releases, with no
+manual step. Only the owner merges into `main`; nobody runs `npm publish` by
+hand. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contribute
 

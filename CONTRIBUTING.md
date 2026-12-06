@@ -42,14 +42,41 @@ describing the use case first; a maintainer decides.
 ## Pull requests
 
 1. Fork, branch from `main`, keep the change small (one extension or one topic).
-2. Run `npm run lint && npm run typecheck && npm test && npm run check:manifest && npm run check:scan`.
-3. Open the PR and fill in the template. CI runs lint, tsc, the manifest
+2. Run `npm ci --ignore-scripts && npm run build`, then
+   `npm run lint && npm run typecheck && npm test && npm run check:manifest && npm run check:scan`.
+3. **Add a changeset** with `npm run changeset`: pick the packages you
+   changed, pick `patch` or `minor` (the SDK stays `0.x`, so a breaking change
+   is a `minor`; `major` is refused), and write one line for the changelog.
+   Commit the `.changeset/*.md` file. A PR that changes package or extension
+   source without one fails CI. A docs-only or CI-only PR takes the
+   `no-changeset` label, which a maintainer adds.
+4. Open the PR and fill in the template. CI runs lint, tsc, the manifest
    validator, the source scan, tests on the fake host, a secret scan and the
    DCO check. CI never receives a secret and never runs on a fork with
    elevated rights.
-4. A human maintainer (the CODEOWNERS team) reviews every PR. Automated
+5. A human maintainer (the CODEOWNERS team) reviews every PR. Automated
    tooling may post check results as comments; only a maintainer approves or
    merges.
+
+## How a release happens
+
+Releases are automatic and need no one to run a command. The three packages
+(`@cadence-day/extensions-sdk`, `-testing`, `-check`) share one version and
+stay on `0.x`.
+
+1. Merged PRs leave their changesets on `main`. The release workflow opens or
+   updates one pull request, **Version packages**, that bumps the versions and
+   writes the changelogs.
+2. The owner reviews and merges that PR. Only the owner merges into `main`.
+3. The same workflow then builds, publishes the three packages to npm with
+   provenance (`--provenance --access public`, in the order sdk, testing,
+   check), tags the release, and creates the GitHub releases. It then tells
+   `cadence-day/cadence-app` that a release is out, when that repository's
+   dispatch token is configured.
+
+Agents and contributors never run `npm publish`. To rehearse a release, run
+the **Release** workflow by hand: it only builds and runs `npm publish
+--dry-run`.
 
 ## Reporting a vulnerability
 

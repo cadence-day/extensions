@@ -12,6 +12,7 @@
 - [ ] The extension imports only `react`, the SDK and its own relative files, and has no runtime dependency beyond the SDK and React peers.
 - [ ] No network, secret, write or native access, and none of `require`, `import()`, `eval`, `Function`, `globalThis`, `window`, `global`, `process`, `fetch`, `XMLHttpRequest`, `WebSocket`.
 - [ ] Every capability, metric and window is declared in `manifest.json` with a reason, and nothing is wider than needed.
+- [ ] A changeset is committed (`npm run changeset`), or the PR is docs or CI only and a maintainer adds `no-changeset`.
 - [ ] Tests run on the fake host, and the checks below pass locally.
 
 ```
