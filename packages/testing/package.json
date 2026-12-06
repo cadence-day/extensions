@@ -1,0 +1,8 @@
+{
+  "name": "@cadence-day/extensions-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fake host, fixtures and preview harness for extension tests.",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/cadence-day/extensions.git", "directory": "packages/testing" }
+}

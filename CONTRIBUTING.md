@@ -1,0 +1,62 @@
+# Contributing
+
+Thanks for building on Cadence. This file is short on purpose; the authoring
+guide will live in the Cadence docs once it is published.
+
+## Licence and sign-off (DCO)
+
+Everything here is Apache-2.0. There is no CLA. Instead, every commit must
+carry a `Signed-off-by` line, which certifies the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/): you
+wrote the change or have the right to submit it under Apache-2.0.
+
+```bash
+git commit -s -m "Add the day-peek widget"      # adds: Signed-off-by: Your Name <you@example.com>
+git rebase --signoff origin/main                # fix a branch that is missing it
+```
+
+The name and email must be yours and match the commit's author or committer.
+CI fails a pull request with any unsigned commit. Do not copy in code under a
+licence that is not compatible with Apache-2.0, and name every new dependency
+and its licence in the PR.
+
+## What an extension may and may not do
+
+An extension is bundled into the app and runs in its JavaScript context, so the
+rules are strict and enforced by `packages/check` and in review:
+
+- Import only `react`, `@cadence-day/extensions-sdk` and relative files inside
+  your package. No runtime dependency beyond the SDK and React peers.
+- No `require`, dynamic `import()`, `eval`, `Function`, `globalThis`, `window`,
+  `global`, `process`, `fetch`, `XMLHttpRequest` or `WebSocket`.
+- Declare every capability, metric and window in `manifest.json`, with a
+  reason. Ask for the least you need.
+- No network, secrets, writes or native access. These are not capabilities in
+  v1, and requests to add them are declined.
+- No secret and no real personal data in the repo. Fixtures are synthetic.
+
+A new capability, SDK primitive or manifest field needs an engine change in the
+closed app, so it cannot be added by a pull request alone. Open an issue
+describing the use case first; a maintainer decides.
+
+## Pull requests
+
+1. Fork, branch from `main`, keep the change small (one extension or one topic).
+2. Run `npm run lint && npm run typecheck && npm test && npm run check:manifest && npm run check:scan`.
+3. Open the PR and fill in the template. CI runs lint, tsc, the manifest
+   validator, the source scan, tests on the fake host, a secret scan and the
+   DCO check. CI never receives a secret and never runs on a fork with
+   elevated rights.
+4. A human maintainer (the CODEOWNERS team) reviews every PR. Automated
+   tooling may post check results as comments; only a maintainer approves or
+   merges.
+
+## Reporting a vulnerability
+
+Do not open a public issue for a security problem or for something that looks
+like an attack on the review process. Use the repository's private security
+advisory form ("Security" tab, "Report a vulnerability").
+
+## Conduct
+
+Be kind and be concrete. Maintainers may close a thread that is neither.

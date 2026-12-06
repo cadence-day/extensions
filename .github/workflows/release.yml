@@ -1,0 +1,32 @@
+name: Release (dry run only)
+
+# NOT TRIGGERED by any push, tag or pull request: manual dispatch only, and it
+# publishes nothing. It has no id-token, no packages permission and no secret.
+# Publishing is a human step (npm publish of a 0.x tag, with provenance), added
+# to this file by the owner in a reviewed PR when the first release is cut.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack-dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:manifest
+      - run: npm run check:scan
+      # Shows what would be published; --dry-run writes nothing to a registry.
+      - run: npm pack --dry-run --workspaces

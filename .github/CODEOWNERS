@@ -1,0 +1,11 @@
+# Human review of every change, outside PRs included. The team below is a
+# PLACEHOLDER: the owner names the real team (and creates it with write access)
+# before enabling "Require review from Code Owners" in branch protection.
+# Agents never approve, merge or close; they post check output only.
+*                       @cadence-day/extensions-maintainers
+
+# Changes that widen what an extension may do are the owner's call.
+/packages/check/        @cadence-day/extensions-maintainers
+/packages/sdk/          @cadence-day/extensions-maintainers
+/scripts/ci/            @cadence-day/extensions-maintainers
+/.github/               @cadence-day/extensions-maintainers

@@ -1,0 +1,27 @@
+{
+  "name": "cadence-extensions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Cadence extensions SDK and reference extensions (workspace root, never published).",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/cadence-day/extensions.git" },
+  "engines": { "node": ">=22" },
+  "workspaces": ["packages/*", "extensions/*"],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "test": "node --test \"scripts/ci/*.test.mjs\" && npm run test --workspaces --if-present",
+    "check:manifest": "node scripts/ci/ext-checks.mjs manifest",
+    "check:scan": "node scripts/ci/ext-checks.mjs scan",
+    "test:fake-host": "node scripts/ci/ext-checks.mjs fake-host",
+    "dco": "node scripts/ci/dco-check.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.16.0",
+    "globals": "^16.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}
