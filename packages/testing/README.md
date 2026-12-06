@@ -1,8 +1,10 @@
 # @cadence-day/extensions-testing
 
-Fake host, fixtures and preview harness for extension tests.
+A fake engine host for extension tests: `createFakeHost(definition, options)`
+resolves only declared and granted capabilities, supplies `ui` and `format`,
+and builds the element the real host would render. Synthetic fixtures live in
+`fixtures/` (`day-peek` is the good example and ships; the `bad-*` fixtures
+are for `packages/check` tests and never ship).
 
-Placeholder. The code is extracted unchanged from the app's incubation copy by
-the R2 task (cadence-day/cadence-app#1659). Until then this package is private
-and holds no source, and the CI jobs that need it are named stubs
-(`scripts/ci/ext-checks.mjs`).
+Extracted unchanged from the app's incubation copy. Entry point: `.`
+(`src/index.ts`). `npm run ext:fake-host` runs the fake-host tests (CI).

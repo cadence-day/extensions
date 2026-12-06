@@ -1,0 +1,77 @@
+{
+  "contractVersion": 1,
+  "id": "day-peek",
+  "name": "Day peek",
+  "summary": "The next calendar event in this fragment",
+  "icon": "calendar",
+  "version": "1.0.0",
+  "author": {
+    "name": "Cadence",
+    "kind": "cadence"
+  },
+  "engine": {
+    "sdk": "^1.0.0"
+  },
+  "platforms": [
+    "ios",
+    "web"
+  ],
+  "capabilities": [
+    {
+      "id": "network.fetch",
+      "scope": {
+        "fields": [
+          "time",
+          "calendarColor"
+        ],
+        "window": {
+          "kind": "fragment"
+        }
+      },
+      "reason": "Shows when your next event starts, never its title."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "next-event",
+      "titleKey": "widget.nextEvent.title",
+      "descriptionKey": "widget.nextEvent.description",
+      "sizes": [
+        "square",
+        "half"
+      ],
+      "defaultSize": "square",
+      "requires": [
+        "calendar.events"
+      ]
+    }
+  ],
+  "data": {
+    "items": [
+      {
+        "key": "calendar.events",
+        "plain": "Your calendar events, read live and never stored",
+        "fields": [
+          "time",
+          "calendarColor"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.nextEvent.title": "Next event",
+      "widget.nextEvent.description": "When the next calendar event starts"
+    }
+  }
+}

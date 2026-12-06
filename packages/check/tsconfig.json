@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "noUncheckedIndexedAccess": false, "erasableSyntaxOnly": true, "allowImportingTsExtensions": true },
+  "include": ["src", "__tests__"]
+}

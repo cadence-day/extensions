@@ -43,11 +43,9 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
 
-  # Stubs until R2 extracts packages/check and packages/testing (see
-  # scripts/ci/ext-checks.mjs). They pass only while there is no extension,
-  # and fail once an extension exists without the real package behind them.
+  # Real since R2: scripts/ci/ext-checks.mjs runs packages/check (ext:manifest,
+  # ext:scan) and packages/testing (ext:fake-host).
   manifest-validate:
-    name: manifest-validate (stub until R2)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,10 +55,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: node scripts/ci/ext-checks.mjs manifest
 
   source-scan:
-    name: source-scan (stub until R2)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,10 +69,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: node scripts/ci/ext-checks.mjs scan
 
   test:
-    name: test (scripts; fake host is a stub until R2)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Named stubs for the CI jobs that need the SDK code (R2 extracts it).
+// Dispatcher for the CI jobs that need the SDK packages.
 //   node scripts/ci/ext-checks.mjs <manifest|scan|fake-host> [repo-root]
-// While no extension exists AND the owning package has no source, the job
-// reports STUB and passes. It never passes once an extension exists without
-// the real package behind it, so adding an extension before R2 fails CI. After
-// R2, the package defines the matching `ext:<mode>` npm script and this file
-// runs it.
+// Since R2 the owning package has source, so each mode runs its real
+// `ext:<mode>` npm script (packages/check: ext:manifest, ext:scan;
+// packages/testing: ext:fake-host). The stub branches remain as a guard: they
+// apply only if a package loses its source, and they never pass a real
+// extension.
 import { existsSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
