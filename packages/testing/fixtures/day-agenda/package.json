@@ -1,0 +1,6 @@
+{
+  "name": "@cadence-day/ext-day-agenda",
+  "version": "1.0.0",
+  "private": true,
+  "peerDependencies": { "react": "*", "@cadence-day/extensions-sdk": "^1.1.0" }
+}

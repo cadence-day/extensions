@@ -30,6 +30,7 @@ const SIZES = ["square", "half", "flow"];
 const PLATFORMS = ["ios", "web", "android"];
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const LOCALE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -49,16 +50,38 @@ export function sdkSatisfies(range: string, version: string): boolean {
   return c.join() === r.join();
 }
 
-function windowFindings(id: string, w: unknown, allowDay: boolean, maxDays: number, at: string): Finding[] {
+type Win = { kind: "fragment" } | { kind: "day" } | { kind: "lastDays"; max: number };
+
+/** fragment 0, day 1, lastDays its max: the SDK's `windowWidth`, for untrusted input. */
+function width(w: Win): number {
+  return w.kind === "fragment" ? 0 : w.kind === "day" ? 1 : w.max;
+}
+
+function windowFindings(id: string, w: unknown, allowDay: boolean, maxDays: number, at: string, name = "window"): Finding[] {
   const bad = (message: string): Finding[] => [{ code: "scope-invalid", message: `${id}: ${message}`, path: at }];
-  if (!isObj(w)) return bad("window missing");
+  if (!isObj(w)) return bad(`${name} missing`);
   if (w.kind === "fragment" || (allowDay && w.kind === "day")) return [];
   if (w.kind === "lastDays") {
     return Number.isInteger(w.max) && (w.max as number) >= 1 && (w.max as number) <= maxDays
       ? []
-      : bad(`lastDays.max must be an integer 1..${maxDays}`);
+      : bad(`${name}: lastDays.max must be an integer 1..${maxDays}`);
   }
-  return bad(`window.kind "${String(w.kind)}" is not allowed`);
+  return bad(`${name}.kind "${String(w.kind)}" is not allowed`);
+}
+
+/**
+ * `window` (widgets) and the optional `detailWindow` (the detail sheet, SDK
+ * 1.1.0): each valid on its own, and the detail window at least as wide as
+ * the widget window.
+ */
+function windowsFindings(id: string, scope: Obj, allowDay: boolean, maxDays: number, at: string): Finding[] {
+  const own = windowFindings(id, scope.window, allowDay, maxDays, at);
+  if (scope.detailWindow === undefined) return own;
+  const detail = windowFindings(id, scope.detailWindow, allowDay, maxDays, at, "detailWindow");
+  if (own.length || detail.length) return [...own, ...detail];
+  return width(scope.detailWindow as Win) >= width(scope.window as Win)
+    ? []
+    : [{ code: "scope-invalid", message: `${id}: detailWindow must be at least as wide as window`, path: at }];
 }
 
 function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
@@ -74,21 +97,21 @@ function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
   switch (id) {
     case "health.hourly":
       return [
-        ...extra("metrics", "window"),
+        ...extra("metrics", "window", "detailWindow"),
         ...(subset(scope.metrics, HEALTH_METRICS) ? [] : bad("metrics must be a non-empty subset of the catalogue")),
-        ...windowFindings(id, scope.window, false, maxDays, at),
+        ...windowsFindings(id, scope, false, maxDays, at),
       ];
     case "location.segments":
       return [
-        ...extra("precision", "window"),
+        ...extra("precision", "window", "detailWindow"),
         ...(scope.precision === "place" || scope.precision === "path" ? [] : bad('precision must be "place" or "path"')),
-        ...windowFindings(id, scope.window, false, maxDays, at),
+        ...windowsFindings(id, scope, false, maxDays, at),
       ];
     case "calendar.events":
       return [
-        ...extra("fields", "window"),
+        ...extra("fields", "window", "detailWindow"),
         ...(subset(scope.fields, CALENDAR_FIELDS) ? [] : bad("fields must be a non-empty subset of time, title, calendarColor")),
-        ...windowFindings(id, scope.window, true, maxDays, at),
+        ...windowsFindings(id, scope, true, maxDays, at),
       ];
     case "storage.kv":
       return [
@@ -139,6 +162,21 @@ export function validateManifest(input: unknown, sdkVersion: string): Finding[] 
 
   const en = isObj(m.locales) && isObj(m.locales.en) ? m.locales.en : undefined;
   if (!en) add("manifest-malformed", "locales.en must be an object", "locales");
+  else {
+    // Other tables (SDK 1.1.0): a BCP 47 tag, strings only, and only keys `en` has (en is the fallback).
+    for (const [tag, table] of Object.entries(m.locales as Obj)) {
+      if (tag === "en") continue;
+      const at = `locales.${tag}`;
+      if (!LOCALE_TAG.test(tag)) add("manifest-malformed", `locale "${tag}" is not a BCP 47 tag`, at);
+      if (!isObj(table)) add("manifest-malformed", `${at} must be an object`, at);
+      else {
+        for (const [k, v] of Object.entries(table)) {
+          if (typeof v !== "string") add("manifest-malformed", `${at}["${k}"] must be a string`, at);
+          else if (!(k in en)) add("manifest-malformed", `${at}["${k}"] has no locales.en entry`, at);
+        }
+      }
+    }
+  }
   const hasDetail = isObj(m.detailSheet) && str(m.detailSheet.key);
   if (!arr(m.widgets)) add("manifest-malformed", "widgets must be an array", "widgets");
   else {
@@ -219,4 +257,67 @@ export function checkPackageJson(pkg: unknown): Finding[] {
 
 export function checkPackage(p: { manifest: unknown; sources: { path: string; text: string }[]; packageJson?: unknown; sdkVersion: string }): Finding[] {
   return [...validateManifest(p.manifest, p.sdkVersion), ...scanSources(p.sources), ...checkPackageJson(p.packageJson ?? {})];
+}
+
+/* ---------- capability diff (gate check 3, B3) ---------- */
+
+export interface Widening {
+  /** The capability, or "*" for a new extension. */
+  capability: string;
+  what: "new-extension" | "new-capability" | "now-required" | "window" | "detailWindow" | "metrics" | "fields" | "precision" | "quotaKb";
+  from: unknown;
+  to: unknown;
+}
+
+const capsOf = (m: unknown): Map<string, Obj> => {
+  const out = new Map<string, Obj>();
+  const caps = isObj(m) && arr(m.capabilities) ? m.capabilities : [];
+  for (const c of caps) if (isObj(c) && str(c.id)) out.set(c.id, c);
+  return out;
+};
+const scopeOf = (c: Obj): Obj => (isObj(c.scope) ? c.scope : {});
+
+/**
+ * Whether `next` lets an extension see more than `prev`. Narrowing is only:
+ * any window to `fragment`, the same kind with a smaller or equal `lastDays`
+ * max, or `day` to `day`. Every other change of kind is reviewed as widening.
+ */
+export function windowWidens(prev: unknown, next: unknown): boolean {
+  if (!isObj(next)) return false;
+  if (next.kind === "fragment") return false;
+  if (!isObj(prev)) return true;
+  if (prev.kind === "lastDays" && next.kind === "lastDays") return Number(next.max) > Number(prev.max);
+  return !(prev.kind === "day" && next.kind === "day");
+}
+
+/**
+ * Everything `next` asks for beyond `prev` (null: the extension is new).
+ * The detail window counts on its own: an absent `detailWindow` is the
+ * `window`, so adding one wider than the old window is a widening even when
+ * `window` is unchanged.
+ */
+export function capabilityWidenings(prev: unknown, next: unknown): Widening[] {
+  if (prev === null || prev === undefined) return [{ capability: "*", what: "new-extension", from: null, to: isObj(next) ? next.id : null }];
+  const before = capsOf(prev);
+  const out: Widening[] = [];
+  for (const [id, c] of capsOf(next)) {
+    const old = before.get(id);
+    if (!old) {
+      out.push({ capability: id, what: "new-capability", from: null, to: c.scope });
+      continue;
+    }
+    if (old.optional === true && c.optional !== true) out.push({ capability: id, what: "now-required", from: true, to: false });
+    const [a, b] = [scopeOf(old), scopeOf(c)];
+    if (windowWidens(a.window, b.window)) out.push({ capability: id, what: "window", from: a.window, to: b.window });
+    const [da, db] = [a.detailWindow ?? a.window, b.detailWindow ?? b.window];
+    if (windowWidens(da, db)) out.push({ capability: id, what: "detailWindow", from: da, to: db });
+    for (const list of ["metrics", "fields"] as const) {
+      const was = new Set(arr(a[list]) ? a[list] : []);
+      const added = (arr(b[list]) ? b[list] : []).filter((x) => !was.has(x));
+      if (added.length) out.push({ capability: id, what: list, from: a[list], to: b[list] });
+    }
+    if (a.precision === "place" && b.precision === "path") out.push({ capability: id, what: "precision", from: a.precision, to: b.precision });
+    if (Number(b.quotaKb) > Number(a.quotaKb)) out.push({ capability: id, what: "quotaKb", from: a.quotaKb, to: b.quotaKb });
+  }
+  return out;
 }

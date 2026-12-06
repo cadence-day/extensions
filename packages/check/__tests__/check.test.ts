@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { SDK_VERSION } from "@cadence-day/extensions-sdk";
-import { checkPackage, checkPackageJson, scanSources, sdkSatisfies, validateManifest, CAPABILITY_IDS } from "../src/index";
+import { CAPABILITY_MAX_DAYS, SDK_VERSION } from "@cadence-day/extensions-sdk";
+import {
+  capabilityWidenings, checkPackage, checkPackageJson, scanSources, sdkSatisfies, validateManifest, windowWidens, CAPABILITY_IDS,
+} from "../src/index";
 
 const FIXTURES = join(__dirname, "../../testing/fixtures");
 const GOOD = join(FIXTURES, "day-peek");
@@ -33,6 +35,9 @@ function loadPackage(dir: string) {
 describe("fixture extensions (ported from the app gate test)", () => {
   it("a well-formed extension passes the validator and the source scan", () => {
     expect(checkPackage(loadPackage(GOOD))).toEqual([]);
+  });
+  it("a well-formed SDK 1.1.0 extension (presses, detailWindow, swatch, t, a second locale) passes", () => {
+    expect(checkPackage(loadPackage(join(FIXTURES, "day-agenda")))).toEqual([]);
   });
   const bad = readdirSync(FIXTURES).filter((n) => n.startsWith("bad-"));
   it("has a bad fixture for each refusal the PRD names", () => {
@@ -132,5 +137,108 @@ describe("every rule has a failing case", () => {
     const emitted = new Set([...src.matchAll(/"((?:manifest|engine|capability|scope|widget|data|import|dynamic|network|banned|runtime)-[a-z-]+)"/g)].map((m) => m[1]));
     const covered = new Set([...manifestCases.map((c) => c[0]), ...sourceCases.map((c) => c[0]), "runtime-dependency"]);
     expect([...emitted].filter((c) => !covered.has(c))).toEqual([]);
+  });
+});
+
+describe("detailWindow (SDK 1.1.0)", () => {
+  const withScope = (id: string, scope: object) => {
+    const m = clone();
+    m.capabilities = [{ id, scope, reason: "Test." }];
+    m.widgets[0].requires = [id];
+    return m;
+  };
+  const cal = (window: object, detailWindow?: unknown) =>
+    withScope("calendar.events", { fields: ["time"], window, ...(detailWindow ? { detailWindow } : {}) });
+  const errs = (m: unknown) => validateManifest(m, SDK_VERSION).map((f) => `${f.code}: ${f.message}`);
+
+  it("accepts a detail window at least as wide as the widget window, and none at all", () => {
+    expect(errs(cal({ kind: "fragment" }, { kind: "day" }))).toEqual([]);
+    expect(errs(cal({ kind: "fragment" }, { kind: "fragment" }))).toEqual([]);
+    expect(errs(cal({ kind: "day" }, { kind: "lastDays", max: 7 }))).toEqual([]);
+    expect(errs(cal({ kind: "fragment" }))).toEqual([]);
+    expect(errs(withScope("health.hourly", { metrics: ["steps"], window: { kind: "fragment" }, detailWindow: { kind: "lastDays", max: 7 } }))).toEqual([]);
+    expect(errs(withScope("location.segments", { precision: "path", window: { kind: "fragment" }, detailWindow: { kind: "lastDays", max: 7 } }))).toEqual([]);
+  });
+
+  it("refuses a detail window narrower than the widget window", () => {
+    expect(errs(cal({ kind: "day" }, { kind: "fragment" }))).toEqual(["scope-invalid: calendar.events: detailWindow must be at least as wide as window"]);
+    expect(errs(cal({ kind: "lastDays", max: 3 }, { kind: "lastDays", max: 2 }))).toHaveLength(1);
+  });
+
+  it("validates the detail window like the widget window: kinds and the catalogue maximum", () => {
+    expect(errs(cal({ kind: "fragment" }, { kind: "lastDays", max: 8 }))).toEqual(["scope-invalid: calendar.events: detailWindow: lastDays.max must be an integer 1..7"]);
+    expect(errs(withScope("health.hourly", { metrics: ["steps"], window: { kind: "fragment" }, detailWindow: { kind: "day" } }))).toEqual([
+      'scope-invalid: health.hourly: detailWindow.kind "day" is not allowed',
+    ]);
+    expect(errs(cal({ kind: "fragment" }, "day"))).toEqual(["scope-invalid: calendar.events: detailWindow missing"]);
+    expect(errs(withScope("storage.kv", { quotaKb: 1, detailWindow: { kind: "day" } }))).toEqual(['scope-invalid: storage.kv: unknown scope key "detailWindow"']);
+  });
+
+  it("uses the SDK's catalogue maximum for every windowed capability", () => {
+    for (const [id, max] of Object.entries(CAPABILITY_MAX_DAYS)) {
+      const base = id === "calendar.events" ? { fields: ["time"] } : id === "health.hourly" ? { metrics: ["steps"] } : { precision: "place" };
+      expect(errs(withScope(id, { ...base, window: { kind: "lastDays", max } }))).toEqual([]);
+      expect(errs(withScope(id, { ...base, window: { kind: "fragment" }, detailWindow: { kind: "lastDays", max: max + 1 } }))).toHaveLength(1);
+    }
+  });
+});
+
+describe("locales (SDK 1.1.0)", () => {
+  const withLocales = (extra: Record<string, unknown>) => {
+    const m = clone();
+    m.locales = { ...m.locales, ...extra };
+    return validateManifest(m, SDK_VERSION).map((f) => `${f.code} (${f.path}): ${f.message}`);
+  };
+  it("accepts extra BCP 47 tables holding a subset of en's keys", () => {
+    expect(withLocales({ fr: { "widget.nextEvent.title": "Prochain" }, "pt-BR": {} })).toEqual([]);
+  });
+  it("refuses a bad tag, a non-string, a key en lacks, and a non-object table", () => {
+    expect(withLocales({ French: {} })).toEqual(['manifest-malformed (locales.French): locale "French" is not a BCP 47 tag']);
+    expect(withLocales({ fr: { "widget.nextEvent.title": 3 } })).toEqual(['manifest-malformed (locales.fr): locales.fr["widget.nextEvent.title"] must be a string']);
+    expect(withLocales({ fr: { "only.in.fr": "x" } })).toEqual(['manifest-malformed (locales.fr): locales.fr["only.in.fr"] has no locales.en entry']);
+    expect(withLocales({ de: "Hallo" })).toEqual(["manifest-malformed (locales.de): locales.de must be an object"]);
+  });
+});
+
+describe("capability diff (gate check 3, B3)", () => {
+  const cal = (scope: object, extra: object = {}) => ({ id: "calendar", capabilities: [{ id: "calendar.events", scope, reason: "x", ...extra }] });
+  const what = (a: unknown, b: unknown) => capabilityWidenings(a, b).map((w) => `${w.capability}:${w.what}`);
+  const FRAG = { kind: "fragment" };
+  const DAY = { kind: "day" };
+
+  it("a new extension is a widening", () => {
+    expect(what(null, cal({ fields: ["time"], window: FRAG }))).toEqual(["*:new-extension"]);
+  });
+
+  it("an unchanged or narrowed manifest is not", () => {
+    const old = cal({ fields: ["time", "title"], window: DAY });
+    expect(what(old, old)).toEqual([]);
+    expect(what(old, cal({ fields: ["time"], window: FRAG }))).toEqual([]);
+    expect(what(cal({ fields: ["time"], window: { kind: "lastDays", max: 7 } }), cal({ fields: ["time"], window: { kind: "lastDays", max: 3 } }))).toEqual([]);
+  });
+
+  it("counts both windows: adding a wider detailWindow widens even when window is unchanged", () => {
+    expect(what(cal({ fields: ["time"], window: FRAG }), cal({ fields: ["time"], window: FRAG, detailWindow: DAY }))).toEqual(["calendar.events:detailWindow"]);
+    // The E1 move: one `day` window becomes `fragment` for widgets plus a `day` detail window. Narrower, so no widening.
+    expect(what(cal({ fields: ["time"], window: DAY }), cal({ fields: ["time"], window: FRAG, detailWindow: DAY }))).toEqual([]);
+    expect(what(cal({ fields: ["time"], window: FRAG, detailWindow: DAY }), cal({ fields: ["time"], window: DAY }))).toEqual(["calendar.events:window"]);
+  });
+
+  it("flags every kind of widening it knows", () => {
+    expect(what(cal({ fields: ["time"], window: FRAG }), { capabilities: [...cal({ fields: ["time"], window: FRAG }).capabilities, { id: "storage.kv", scope: { quotaKb: 1 } }] }))
+      .toEqual(["storage.kv:new-capability"]);
+    expect(what(cal({ fields: ["time"], window: FRAG }, { optional: true }), cal({ fields: ["time"], window: FRAG }))).toEqual(["calendar.events:now-required"]);
+    expect(what(cal({ fields: ["time"], window: FRAG }), cal({ fields: ["time", "title"], window: FRAG }))).toEqual(["calendar.events:fields"]);
+    const h = (scope: object) => ({ capabilities: [{ id: "health.hourly", scope }] });
+    expect(what(h({ metrics: ["steps"], window: FRAG }), h({ metrics: ["steps", "sleep"], window: FRAG }))).toEqual(["health.hourly:metrics"]);
+    const l = (precision: string) => ({ capabilities: [{ id: "location.segments", scope: { precision, window: FRAG } }] });
+    expect(what(l("place"), l("path"))).toEqual(["location.segments:precision"]);
+    const kv = (quotaKb: number) => ({ capabilities: [{ id: "storage.kv", scope: { quotaKb } }] });
+    expect(what(kv(16), kv(32))).toEqual(["storage.kv:quotaKb"]);
+  });
+
+  it("treats a change of window kind as widening unless it is to fragment", () => {
+    const L7 = { kind: "lastDays", max: 7 };
+    expect([windowWidens(FRAG, DAY), windowWidens(DAY, L7), windowWidens(L7, DAY), windowWidens(DAY, DAY), windowWidens(L7, FRAG)]).toEqual([true, true, true, false, false]);
   });
 });

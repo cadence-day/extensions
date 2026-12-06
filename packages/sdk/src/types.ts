@@ -5,7 +5,13 @@
 import type { ComponentType } from "react";
 
 export const CONTRACT_VERSION = 1 as const;
-export const SDK_VERSION = "1.0.0";
+/**
+ * The contract's own version, which `engine.sdk` ranges are checked against.
+ * 1.1.0 adds, without breaking 1.0.0: press actions, `detailWindow`,
+ * `dayOffset`, `Swatch`, `t` and extra locales. An extension that uses any of
+ * them declares `engine.sdk: "^1.1.0"`.
+ */
+export const SDK_VERSION = "1.1.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -26,11 +32,28 @@ export type CapabilityWindow =
   | { kind: "day" }
   | { kind: "lastDays"; max: number };
 
+/** Where a query comes from. The engine picks the capability's window by surface. */
+export type Surface = "widget" | "detail";
+
+/**
+ * `window` is what widgets see. `detailWindow`, when present, is what the
+ * detail sheet sees instead; it must be at least as wide as `window`
+ * (fragment < day < lastDays, then by `max`). Absent: the detail sheet sees
+ * `window`, exactly as in 1.0.0.
+ */
 export type CapabilityScope = {
   "timeslice.context": Record<string, never>;
-  "health.hourly": { metrics: HealthMetric[]; window: Exclude<CapabilityWindow, { kind: "day" }> };
-  "location.segments": { precision: "place" | "path"; window: Exclude<CapabilityWindow, { kind: "day" }> };
-  "calendar.events": { fields: CalendarField[]; window: CapabilityWindow };
+  "health.hourly": {
+    metrics: HealthMetric[];
+    window: Exclude<CapabilityWindow, { kind: "day" }>;
+    detailWindow?: Exclude<CapabilityWindow, { kind: "day" }>;
+  };
+  "location.segments": {
+    precision: "place" | "path";
+    window: Exclude<CapabilityWindow, { kind: "day" }>;
+    detailWindow?: Exclude<CapabilityWindow, { kind: "day" }>;
+  };
+  "calendar.events": { fields: CalendarField[]; window: CapabilityWindow; detailWindow?: CapabilityWindow };
   "storage.kv": { quotaKb: number };
 };
 
@@ -42,10 +65,29 @@ export interface CapabilityRequest<C extends CapabilityId = CapabilityId> {
   optional?: boolean;
 }
 
+/**
+ * The query params the engine itself reads. Both narrow only; anything else in
+ * `params` is ignored by the engine (the extension may still read it in `select`).
+ */
+export interface WindowParams {
+  /**
+   * `day` windows, detail sheet only: which local day, relative to the anchor
+   * day (the day of `DetailContext.windowStartMs`). The engine truncates it to
+   * an integer and clamps it to `[-(maxDays - 1), 0]`, where `maxDays` is the
+   * capability's catalogue limit (`CAPABILITY_MAX_DAYS`, 7 for
+   * `calendar.events`), so it never reaches a day after the anchor day and the
+   * window never ends after now. Anything that is not a finite number is 0.
+   * Ignored on the widget surface and for `fragment` and `lastDays` windows.
+   */
+  dayOffset?: number;
+  /** `lastDays` windows: show only the last `days` days (an integer, clamped to `1..max`). */
+  days?: number;
+}
+
 export interface CapabilityQuery {
   capability: CapabilityId;
-  /** Narrowing only; the engine clamps to the granted scope. */
-  params?: Record<string, unknown>;
+  /** Narrowing only; the engine clamps to the granted scope (see `WindowParams`). */
+  params?: WindowParams & Record<string, unknown>;
 }
 export type CapabilityResults = Partial<Record<CapabilityId, unknown>>;
 
@@ -63,6 +105,12 @@ export interface TimesliceWidgetContext {
   isCurrent: boolean;
   activityColor: string | null;
 }
+/**
+ * Fixed for the life of one open detail sheet; `setParams` does not change it.
+ * `windowStartMs`..`windowEndMs` is the fragment the sheet was opened from
+ * (the hour before now when it has none), cut at now. Its local day is the
+ * anchor day that `dayOffset` counts from.
+ */
 export interface DetailContext {
   timesliceId?: string;
   windowStartMs: number;
@@ -81,21 +129,69 @@ export interface SdkFormat {
 /** Colour is a token name, never a literal. */
 export type ColorToken = "text" | "muted" | "accent" | "success" | "warning" | "danger" | "activity";
 export type TextRole = "title" | "body" | "caption";
-export type IssueCode = "data-unexpected" | "render-failed" | "unsupported-size";
+export type IssueCode = "data-unexpected" | "render-failed" | "unsupported-size" | "press-invalid";
+
+/** Actions only the engine performs, with no extension code involved (1.0.0). */
+export type EngineAction = "openSystemSettings" | "close";
+
+/**
+ * What a press does, as data (1.1.0). The engine validates it when it is
+ * pressed (`resolvePress`) and then calls its own `openDetail` or `setParams`;
+ * no extension function runs on a press. `params` must be plain JSON data
+ * (objects, arrays, strings, finite numbers, booleans, null), at most
+ * `PRESS_PARAMS_MAX_DEPTH` deep and `PRESS_PARAMS_MAX_CHARS` long as JSON.
+ *
+ * - `openDetail`: widget surface only, and only when the widget's manifest
+ *   entry has `hasDetail: true`. Opens the extension's detail sheet with
+ *   `params`.
+ * - `setParams`: detail sheet only. Replaces the sheet's params with `params`
+ *   (no merge); the engine re-runs `request`, re-resolves with the window
+ *   re-clamped, then `select`.
+ *
+ * In sample mode every press is a no-op. A press that is malformed, or used on
+ * the wrong surface, does nothing and the engine records `press-invalid`.
+ */
+export type PressAction<P = unknown> =
+  | { action: "openDetail"; params?: P }
+  | { action: "setParams"; params: P };
+
+/**
+ * A colour that came from capability data, such as a calendar's
+ * `calendarColor`. Only `#rgb`, `#rrggbb` or `#rrggbbaa` is drawn (opaque);
+ * anything else draws the `muted` token. Never CSS: see `normalizeSwatchColor`.
+ */
+export type DataColor = string;
+export type SwatchValue = ColorToken | DataColor | null | undefined;
+
+/**
+ * The extension's own strings (1.1.0): `key` is a key of its `locales` tables,
+ * without the `ext.<id>.` prefix. Resolved for the user's locale, then its
+ * language, then `en`; a missing key returns the key. `{name}` placeholders
+ * are replaced from `vars`; an unknown placeholder stays as written.
+ */
+export type SdkTranslate = (key: string, vars?: Record<string, string | number>) => string;
+
+export type ButtonProps =
+  | { label: string; action: EngineAction; onPress?: never; disabled?: boolean }
+  | { label: string; onPress: PressAction; action?: never; disabled?: boolean };
 
 /** Implemented natively by the engine; faked by `testing/fakeHost`. */
 export interface SdkUi {
-  Card: ComponentType<{ children?: unknown; accessibilityLabel?: string }>;
+  /** With `onPress`, the whole card is one button (innermost press wins). */
+  Card: ComponentType<{ children?: unknown; accessibilityLabel?: string; onPress?: PressAction }>;
   Stack: ComponentType<{ children?: unknown; direction?: "row" | "column"; gap?: 0 | 4 | 8 | 12 | 16 }>;
   Text: ComponentType<{ children?: unknown; role?: TextRole; color?: ColorToken }>;
   Stat: ComponentType<{ label: string; value: string; color?: ColorToken }>;
   StatRange: ComponentType<{ label: string; min: string; mean: string; max: string }>;
-  Row: ComponentType<{ title: string; detail?: string; color?: ColorToken }>;
+  /** `swatch` draws a small dot before the title, from data (1.1.0). */
+  Row: ComponentType<{ title: string; detail?: string; color?: ColorToken; swatch?: SwatchValue }>;
   List: ComponentType<{ children?: unknown; limit?: number }>;
   Section: ComponentType<{ children?: unknown; title: string }>;
   Badge: ComponentType<{ label: string; color?: ColorToken }>;
-  /** Calls an engine action only; never extension code. */
-  Button: ComponentType<{ label: string; action: "openSystemSettings" | "close" }>;
+  /** Runs an engine action, or a declarative press (1.1.0); never extension code. */
+  Button: ComponentType<ButtonProps>;
+  /** A fixed-size colour dot fed by data (1.1.0). Decorative unless labelled. */
+  Swatch: ComponentType<{ color: SwatchValue; accessibilityLabel?: string }>;
   Bars: ComponentType<{ values: number[]; color?: ColorToken }>;
   Sparkline: ComponentType<{ values: number[]; color?: ColorToken }>;
   /** iOS only; a native view, so extension code cannot create one. */
@@ -110,6 +206,13 @@ export interface ExtensionWidgetProps<T> {
   mode: "live" | "sample";
   ui: SdkUi;
   format: SdkFormat;
+  /** The extension's own strings (1.1.0). */
+  t: SdkTranslate;
+  /**
+   * Undefined unless the manifest says `hasDetail` and the mode is live. Kept
+   * from 1.0.0; a user's tap reaches it only through a press
+   * (`{ action: "openDetail" }` on `Card` or `Button`) or the card chrome.
+   */
   openDetail?: (params?: unknown) => void;
 }
 export interface ExtensionWidget<T = unknown> {
@@ -123,10 +226,13 @@ export interface ExtensionWidget<T = unknown> {
 export interface ExtensionDetailProps<T, P = unknown> {
   state: WidgetState<T>;
   params: P;
+  /** Kept from 1.0.0; a user's tap reaches it through `{ action: "setParams" }`. */
   setParams: (next: P) => void;
   mode: "live" | "sample";
   ui: SdkUi;
   format: SdkFormat;
+  /** The extension's own strings (1.1.0). */
+  t: SdkTranslate;
   close: () => void;
 }
 export interface ExtensionDetailSheet<T = unknown, P = unknown> {
@@ -190,7 +296,11 @@ export interface ExtensionManifest {
   /** #1653 Tier 1; shape only in X0, legality rules arrive with the gate (B2). */
   timesliceMetrics?: Record<string, unknown>[];
   data: DataDeclaration;
-  locales: { en: Record<string, string> };
+  /**
+   * `en` is required and is the fallback. Other tables (1.1.0) are keyed by a
+   * BCP 47 tag ("fr", "pt-BR") and may hold only keys that `en` has.
+   */
+  locales: { en: Record<string, string>; [locale: string]: Record<string, string> };
 }
 
 export interface ExtensionDefinition {
