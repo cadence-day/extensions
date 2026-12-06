@@ -38,9 +38,31 @@ export function guard(root) {
   return problems;
 }
 
+/** changesets/action major -> the @changesets/cli major it supports. */
+const ACTION_TO_CLI = { 1: 2, 2: 3 };
+
+/**
+ * The release workflow's changesets/action must match the installed
+ * @changesets/cli major (action v1 with CLI v2, action v2 with CLI v3). A
+ * mismatch only fails on the first release run, so it is checked here.
+ * @param {string} root @returns {string[]} problems
+ */
+export function checkActionPairing(root) {
+  const wf = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  const m = /uses:\s*changesets\/action@[0-9a-f]{40}\s*#\s*v(\d+)\.\d+\.\d+/.exec(wf);
+  if (!m) return ["release.yml: changesets/action must be pinned to a full SHA with a `# vX.Y.Z` comment"];
+  const actionMajor = Number(m[1]);
+  const range = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies?.["@changesets/cli"] ?? "";
+  const cliMajor = Number(/(\d+)\./.exec(range)?.[1]);
+  const want = /** @type {Record<number, number>} */ (ACTION_TO_CLI)[actionMajor];
+  if (want === undefined) return [`release.yml: changesets/action v${actionMajor} is not in the known pairing table`];
+  return want === cliMajor ? [] : [`changesets/action v${actionMajor} needs @changesets/cli v${want}, but package.json has "${range}"`];
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const problems = guard(resolve(process.argv[2] ?? process.cwd()));
+  const root = resolve(process.argv[2] ?? process.cwd());
+  const problems = [...guard(root), ...checkActionPairing(root)];
   for (const p of problems) console.error(`release guard: ${p}`);
-  if (problems.length === 0) console.log("release guard: ok (0.x, one fixed version, public, provenance)");
+  if (problems.length === 0) console.log("release guard: ok (0.x, one fixed version, public, provenance, changesets action matches CLI)");
   process.exit(problems.length ? 1 : 0);
 }
