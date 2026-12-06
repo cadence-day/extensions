@@ -63,5 +63,5 @@ test("the Version PR commit message passes the DCO check as the action's bot ide
   const m = /commit: \|\n([\s\S]*?)\n\s+createGithubReleases:/.exec(wf);
   assert.ok(m, "release.yml must set a multi-line `commit:` message with a Signed-off-by trailer");
   const bot = "41898282+github-actions[bot]@users.noreply.github.com"; // author and committer of changesets/action commits
-  assert.equal(problemWith({ authorEmail: bot, committerEmail: bot, message: m[1] ?? "" }), null);
+  assert.equal(problemWith({ authorEmail: bot, committerEmail: bot, message: (m[1] ?? "").replace(/^ +/gm, "") }), null);
 });
