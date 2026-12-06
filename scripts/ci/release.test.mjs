@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { problemWith } from "./dco-check.mjs";
 import { decide } from "./changeset-check.mjs";
 import { guard, checkActionPairing } from "../release/guard.mjs";
 
@@ -54,4 +56,12 @@ test("a mismatched action and CLI major is reported", () => {
   assert.equal(checkActionPairing(root).length, 1);
   writeFileSync(join(root, ".github/workflows/release.yml"), `- uses: changesets/action@${sha} # v1.9.0\n`);
   assert.deepEqual(checkActionPairing(root), []);
+});
+
+test("the Version PR commit message passes the DCO check as the action's bot identity", () => {
+  const wf = readFileSync(resolve(import.meta.dirname, "../../.github/workflows/release.yml"), "utf8");
+  const m = /commit: \|\n([\s\S]*?)\n\s+createGithubReleases:/.exec(wf);
+  assert.ok(m, "release.yml must set a multi-line `commit:` message with a Signed-off-by trailer");
+  const bot = "41898282+github-actions[bot]@users.noreply.github.com"; // author and committer of changesets/action commits
+  assert.equal(problemWith({ authorEmail: bot, committerEmail: bot, message: m[1] ?? "" }), null);
 });
