@@ -1,4 +1,4 @@
-import type { ExtensionDefinition } from "./types";
+import type { ExtensionDefinition } from "./types.js";
 
 /**
  * Declares an extension. Returns the definition frozen, after checking that

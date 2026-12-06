@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 // Always-included files npm adds, plus each package's `files` allow-list.
-const ALWAYS = /^(package\.json|README(\.md)?|LICENSE|NOTICE|CHANGELOG(\.md)?)$/i;
+// CHANGELOG.md appears once Changesets writes the first one (Version PR).
+const ALWAYS = /^(package\.json|README(\.md)?|LICENSE|CHANGELOG(\.md)?)$/i;
 
 for (const pkg of ["sdk", "testing", "check"]) {
   test(`npm pack --dry-run of packages/${pkg} lists only its files allow-list`, () => {
@@ -16,7 +17,8 @@ for (const pkg of ["sdk", "testing", "check"]) {
     const r = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     const listed = JSON.parse(r.stdout)[0].files.map((/** @type {{ path: string }} */ f) => f.path);
-    assert.ok(listed.length > 0);
+    assert.ok(listed.includes("dist/index.js") && listed.includes("dist/index.d.ts"), "run `npm run build` first: dist is missing");
+    assert.ok(listed.includes("LICENSE") && listed.includes("README.md"));
     for (const p of listed) {
       const ok = ALWAYS.test(p) || files.some((f) => p === f || p.startsWith(`${f}/`));
       assert.ok(ok, `${p} is outside the allow-list ${JSON.stringify(files)}`);

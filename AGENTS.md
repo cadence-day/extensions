@@ -26,13 +26,16 @@ extension runs in its JavaScript context, so the rules below are the product.
 - Every commit is `git commit -s` (DCO), signed as the configured git identity.
 - Apache-2.0 only. State the licence of every new dependency.
 - Agents post check output as comments. They never approve, merge or close a
-  PR, never push to `main`, never `npm publish`, and never change repository
+  PR, never push to `main`, never `npm publish` (releases come from the
+  Changesets workflow when the owner merges the Version packages PR; every
+  source PR carries a changeset), and never change repository
   settings, branch protection or CODEOWNERS teams.
 
 ## Commands
 
 ```bash
 npm ci --ignore-scripts
+npm run build
 npm run lint && npm run typecheck && npm test
 npm run check:manifest && npm run check:scan && npm run test:fake-host
 ```

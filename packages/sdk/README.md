@@ -7,6 +7,6 @@ JSON Schema (`manifest.schema.json`).
 
 Extracted unchanged from the app's incubation copy (`extensions/_sdk/` in
 cadence-day/cadence-app). Type-only apart from `defineExtension`: no app
-import, no native import. Private and unpublished until the owner asks.
+import, no native import. Published to npm as built JavaScript and `.d.ts` (`dist/`), `0.x`, with provenance.
 
-Entry points: `.` (`src/index.ts`), `./types`, `./manifest.schema.json`.
+Entry points: `.`, `./types`, `./manifest.schema.json` (all under `dist/`).

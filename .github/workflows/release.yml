@@ -1,19 +1,92 @@
-name: Release (dry run only)
+name: Release
 
-# NOT TRIGGERED by any push, tag or pull request: manual dispatch only, and it
-# publishes nothing. It has no id-token, no packages permission and no secret.
-# Publishing is a human step (npm publish of a 0.x tag, with provenance), added
-# to this file by the owner in a reviewed PR when the first release is cut.
+# Automated releases with Changesets. Nothing here is a manual publish:
+#   1. A PR with a changeset merges into main.
+#   2. This workflow opens or updates the "Version packages" PR (bumps versions,
+#      writes the changelogs). It publishes nothing while changesets are pending.
+#   3. The owner merges that PR. The same workflow then builds and publishes
+#      the three packages with provenance, tags, and creates GitHub releases.
+# workflow_dispatch is a dry run only: it builds and runs `npm publish --dry-run`
+# and has no token, no id-token and no write permission.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and run npm publish --dry-run for the three packages (publishes nothing)"
+        type: boolean
+        default: true
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  pack-dry-run:
+  release:
+    if: github.event_name == 'push' && github.repository == 'cadence-day/extensions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # tags, GitHub releases, the version branch
+      pull-requests: write   # open and update the "Version packages" PR
+      id-token: write        # npm provenance (sigstore)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run release:guard
+      - run: npm run build
+      - run: npm test
+      - name: Version PR or publish
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version: npm run version-packages
+          publish: npm run release
+          title: "Version packages"
+          commit: "Version packages"
+          createGithubReleases: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Tells cadence-app a release is out so it can open its pin PR. Skipped
+      # (not failed) while the secret is not set up.
+      - name: Notify cadence-app
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          DISPATCH_TOKEN: ${{ secrets.CADENCE_APP_DISPATCH_TOKEN }}
+          PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            echo "::notice::CADENCE_APP_DISPATCH_TOKEN is not set; skipping the cadence-app dispatch."
+            exit 0
+          fi
+          body="$(jq -nc --argjson pkgs "$PUBLISHED" --arg sha "$GITHUB_SHA" \
+            '{event_type: "extensions-published", client_payload: {packages: $pkgs, sha: $sha}}')"
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/cadence-day/cadence-app/dispatches \
+            -d "$body"
+          echo "Dispatched extensions-published to cadence-day/cadence-app."
+
+  dry-run:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,10 +96,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run lint
-      - run: npm run typecheck
+      - run: npm run release:guard
+      - run: npm run build
       - run: npm test
-      - run: npm run check:manifest
-      - run: npm run check:scan
-      # Shows what would be published; --dry-run writes nothing to a registry.
-      - run: npm pack --dry-run --workspaces
+      # --dry-run writes nothing to a registry and needs no token.
+      - name: npm publish --dry-run, in dependency order
+        run: |
+          set -euo pipefail
+          for ws in sdk testing check; do
+            npm publish --dry-run --ignore-scripts --workspace "packages/$ws"
+          done

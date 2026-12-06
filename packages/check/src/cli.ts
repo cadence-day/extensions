@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // Runs the extension checks over every extensions/<id> under a repo root.
-//   check.mjs <manifest|scan> [repo-root]
-// Loads the checker as TypeScript through Node's built-in type stripping, so
-// no build step and no install is needed. Exits 1 on any finding.
+//   cadence-ext-check <manifest|scan> [repo-root]
+// Compiled to dist/cli.js (the package bin). Exits 1 on any finding.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { validateManifest, scanSources, checkPackageJson } from "../src/index.ts";
+import { validateManifest, scanSources, checkPackageJson, type Finding } from "./index.js";
 import { SDK_VERSION } from "@cadence-day/extensions-sdk/types";
 
 const SOURCE = /\.(tsx?|jsx?|mjs)$/;
-const json = (p) => JSON.parse(readFileSync(p, "utf8"));
-const walk = (dir) =>
+const json = (p: string): unknown => JSON.parse(readFileSync(p, "utf8"));
+const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
     return statSync(p).isDirectory() ? walk(p) : [p];
@@ -18,7 +17,7 @@ const walk = (dir) =>
 
 const mode = process.argv[2];
 if (mode !== "manifest" && mode !== "scan") {
-  console.error("usage: check.mjs <manifest|scan> [repo-root]");
+  console.error("usage: cadence-ext-check <manifest|scan> [repo-root]");
   process.exit(2);
 }
 const root = resolve(process.argv[3] ?? process.cwd());
@@ -30,7 +29,7 @@ const dirs = existsSync(extRoot)
 let failed = 0;
 for (const name of dirs) {
   const dir = join(extRoot, name);
-  let findings;
+  let findings: Finding[];
   try {
     if (mode === "manifest") {
       const m = join(dir, "manifest.json");
