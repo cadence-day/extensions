@@ -1,3 +1,5 @@
+import { CAPABILITY_MAX_DAYS, clampDayOffset as sdkClampDayOffset } from "@cadence-day/extensions-sdk";
+
 /**
  * Pure helpers for the Calendar extension: what counts as an event in a
  * window, the widget's cap, and the detail sheet's day clamp. No I/O, no
@@ -12,7 +14,7 @@ export const WIDGET_EVENT_CAP = 3;
  * fragment's day (`calendar.events` allows at most 7 days, PRD §4). Never
  * after the fragment's day, so never past now.
  */
-export const AGENDA_DAYS = 7;
+export const AGENDA_DAYS = CAPABILITY_MAX_DAYS["calendar.events"];
 export const MIN_DAY_OFFSET = -(AGENDA_DAYS - 1);
 export const MAX_DAY_OFFSET = 0;
 
@@ -88,10 +90,9 @@ export interface AgendaParams {
   dayOffset: number;
 }
 
-/** Any input becomes a whole day offset inside the clamp; anything unusable is the fragment's day. */
+/** The engine's own clamp (SDK `clampDayOffset`), so the sheet and the engine agree on the day. */
 export function clampDayOffset(v: unknown): number {
-  if (!isFiniteNumber(v)) return 0;
-  return Math.min(MAX_DAY_OFFSET, Math.max(MIN_DAY_OFFSET, Math.trunc(v)));
+  return sdkClampDayOffset(v, CAPABILITY_MAX_DAYS["calendar.events"]);
 }
 
 /** Params from whatever the host stored (undefined on first open). */

@@ -6,13 +6,13 @@
   "icon": "calendar",
   "version": "0.0.0",
   "author": { "name": "Cadence", "kind": "cadence", "url": "https://github.com/cadence-day/extensions/tree/main/extensions/calendar" },
-  "engine": { "sdk": "^1.0.0" },
+  "engine": { "sdk": "^1.1.0" },
   "platforms": ["ios"],
   "flag": "deviceCalendar",
   "capabilities": [
     {
       "id": "calendar.events",
-      "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "day" } },
+      "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "fragment" }, "detailWindow": { "kind": "day" } },
       "reason": "Shows the events of the hour you open, and that day's agenda. Read live from your phone, never stored."
     }
   ],
@@ -57,7 +57,9 @@
       "detail.agenda.none": "No events on this day",
       "event.untitled": "—",
       "event.time": "{start} – {end}",
-      "empty.noEvents": "No calendar events in this hour"
+      "empty.noEvents": "No calendar events in this hour",
+      "detail.agenda.previous": "Previous day",
+      "detail.agenda.next": "Next day"
     }
   }
 }

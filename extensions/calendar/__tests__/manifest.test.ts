@@ -25,7 +25,7 @@ describe("calendar manifest and package", () => {
     expect(manifest.capabilities).toHaveLength(1);
     expect(manifest.capabilities[0]).toMatchObject({
       id: "calendar.events",
-      scope: { fields: ["time", "title", "calendarColor"], window: { kind: "day" } },
+      scope: { fields: ["time", "title", "calendarColor"], window: { kind: "fragment" }, detailWindow: { kind: "day" } },
     });
     expect(manifest.flag).toBe("deviceCalendar");
     expect(manifest.widgets).toEqual([expect.objectContaining({ key: "calendar", sizes: ["flow"], defaultSize: "flow", hasDetail: true })]);

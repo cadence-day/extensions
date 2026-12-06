@@ -9,8 +9,8 @@ detail sheet, SDK primitives only.
 
 | Surface | Key | What |
 | --- | --- | --- |
-| Widget (flow, Tier 2) | `calendar` | The timed events that overlap the hour, in start order, at most three, then "+N more". All-day events never appear. Nothing at all when the hour has no event. |
-| Detail sheet | `agenda` | The timed events of the hour's day, the hour's own marked "This hour". Params `{ dayOffset }` step the day; the clamp is the seven days ending on the hour's day, never later. |
+| Widget (flow, Tier 2) | `calendar` | The timed events that overlap the hour, in start order, at most three, then "+N more", each with its calendar's colour. All-day events never appear. Nothing at all when the hour has no event. A tap opens the agenda. |
+| Detail sheet | `agenda` | The timed events of the hour's day, the hour's own marked "This hour". "Previous day" and "Next day" step it through `setParams` (`{ dayOffset }`), within the seven days ending on the hour's day and never later; each button is disabled at the clamp. |
 
 Sample mode (gallery and edit mode previews) draws invented events from
 `src/fixtures.ts`; nothing there comes from a real calendar.
@@ -18,19 +18,21 @@ Sample mode (gallery and edit mode previews) draws invented events from
 ## What it asks for
 
 ```json
-{ "id": "calendar.events", "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "day" } } }
+{ "id": "calendar.events", "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "fragment" }, "detailWindow": { "kind": "day" } } }
 ```
 
-One request, behind the app's `deviceCalendar` flag, iOS only. The widget
-reads the day and keeps only what overlaps the hour; the detail sheet reads the
-same day. Events are read live by the app and never stored: the extension has
-no `storage.kv`, no network and no native access. Titles are display only.
+One request, behind the app's `deviceCalendar` flag, iOS only, built against
+SDK `^1.1.0`. The widget reads the hour (`window`); the detail sheet reads one
+day (`detailWindow`), chosen by `dayOffset`, which the engine clamps the same
+way the sheet does. Events are read live by the app and never stored: the
+extension has no `storage.kv`, no network and no native access. Titles are
+display only; `calendarColor` is drawn only as a row's swatch.
 
 ## Layout
 
 ```
 manifest.json      the manifest (cadence-ext-check validates it)
-locales/en.json    English strings, the same table as manifest.locales.en
+locales/en.json    English strings, the same table as manifest.locales.en (read through `t`)
 src/index.ts       defineExtension: manifest, widget, detail sheet
 src/widget.tsx     the calendar widget
 src/detail.tsx     the agenda detail sheet

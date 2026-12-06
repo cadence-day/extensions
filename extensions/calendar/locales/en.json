@@ -9,5 +9,7 @@
   "detail.agenda.none": "No events on this day",
   "event.untitled": "—",
   "event.time": "{start} – {end}",
-  "empty.noEvents": "No calendar events in this hour"
+  "empty.noEvents": "No calendar events in this hour",
+  "detail.agenda.previous": "Previous day",
+  "detail.agenda.next": "Next day"
 }

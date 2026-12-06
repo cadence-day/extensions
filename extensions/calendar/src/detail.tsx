@@ -1,20 +1,18 @@
 /**
  * The `agenda` detail sheet (PRD §8): the timed events of the fragment's day,
- * the fragment's own marked. Params are `{ dayOffset }`, relative to the
- * fragment's day and clamped to the seven days ending on it; `setParams`
- * steps them and the engine re-resolves.
- *
- * The SDK has no primitive that calls extension code (`Button` runs engine
- * actions only), so the component cannot draw its own previous and next day
- * controls yet. The stepping logic is `stepDay` in `events.ts`, ready for one.
+ * the fragment's own marked, each with its calendar's colour. Params are
+ * `{ dayOffset }`, relative to the fragment's day and clamped to the seven
+ * days ending on it (the engine applies the same clamp to the `day`
+ * `detailWindow`). "Previous day" and "Next day" are `setParams` presses,
+ * disabled at the clamp; the engine re-resolves on each.
  */
 import type { ExtensionDetailProps, ExtensionDetailSheet } from "@cadence-day/extensions-sdk";
-import { agendaForDay, normalizeParams, type AgendaData, type AgendaParams } from "./events.js";
+import { agendaForDay, normalizeParams, stepDay, type AgendaData, type AgendaParams } from "./events.js";
 import { agendaFixtures } from "./fixtures.js";
-import { reasonKey, t } from "./i18n.js";
+import { reasonKey } from "./i18n.js";
 import { eventTime, eventTitle } from "./widget.js";
 
-function AgendaSheet({ state, ui, format }: ExtensionDetailProps<AgendaData, AgendaParams | undefined>) {
+function AgendaSheet({ state, ui, format, t, params }: ExtensionDetailProps<AgendaData, AgendaParams | undefined>) {
   if (state.status !== "ready") {
     return <ui.Empty reasonKey={state.status === "empty" ? state.reason : reasonKey("detail.agenda.none")} />;
   }
@@ -22,7 +20,11 @@ function AgendaSheet({ state, ui, format }: ExtensionDetailProps<AgendaData, Age
   const date = format.date(dayStartMs);
   return (
     <ui.Card accessibilityLabel={t("detail.agenda.label", { date })}>
-      <ui.Text role="title">{date}</ui.Text>
+      <ui.Stack direction="row" gap={8}>
+        <ui.Button label={t("detail.agenda.previous")} onPress={{ action: "setParams", params: stepDay(params, -1) }} disabled={!state.data.canStepBack} />
+        <ui.Text role="title">{date}</ui.Text>
+        <ui.Button label={t("detail.agenda.next")} onPress={{ action: "setParams", params: stepDay(params, 1) }} disabled={!state.data.canStepForward} />
+      </ui.Stack>
       {events.length === 0 ? (
         <ui.Text color="muted">{t("detail.agenda.none")}</ui.Text>
       ) : (
@@ -31,9 +33,10 @@ function AgendaSheet({ state, ui, format }: ExtensionDetailProps<AgendaData, Age
             {events.map((e, i) => (
               <ui.Row
                 key={i}
-                title={eventTitle(e)}
-                detail={e.inFragment ? `${eventTime(e, format)} · ${t("detail.agenda.thisHour")}` : eventTime(e, format)}
+                title={eventTitle(e, t)}
+                detail={e.inFragment ? `${eventTime(e, format, t)} · ${t("detail.agenda.thisHour")}` : eventTime(e, format, t)}
                 color={e.inFragment ? "accent" : undefined}
+                swatch={e.calendarColor}
               />
             ))}
           </ui.List>
