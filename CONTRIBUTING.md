@@ -62,15 +62,17 @@ describing the use case first; a maintainer decides.
 
 Releases are automatic and need no one to run a command. The three packages
 (`@cadence-day/extensions-sdk`, `-testing`, `-check`) share one version and
-stay on `0.x`.
+stay on `0.x`. Each extension (`@cadence-day/ext-<id>`) has its own version,
+outside that group, and its `manifest.json` version follows its
+`package.json` (the Version packages PR copies it; the release guard checks it).
 
 1. Merged PRs leave their changesets on `main`. The release workflow opens or
    updates one pull request, **Version packages**, that bumps the versions and
    writes the changelogs.
 2. The owner reviews and merges that PR. Only the owner merges into `main`.
-3. The same workflow then builds, publishes the three packages to npm with
-   provenance (`--provenance --access public`, in the order sdk, testing,
-   check), tags the release, and creates the GitHub releases. It then tells
+3. The same workflow then builds, publishes the three packages (and any
+   extension with a new version) to npm with provenance (`--provenance
+   --access public`, in the order sdk, testing, check), tags the release, and creates the GitHub releases. It then tells
    `cadence-day/cadence-app` that a release is out, when that repository's
    dispatch token is configured.
 

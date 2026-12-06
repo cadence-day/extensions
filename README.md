@@ -10,7 +10,8 @@ these packages; it never downloads extension code at run time.
 | `packages/sdk` | `@cadence-day/extensions-sdk`: types, `defineExtension`, the capability catalogue | publishable, `0.x` |
 | `packages/testing` | `@cadence-day/extensions-testing`: fake host and preview | publishable, `0.x` |
 | `packages/check` | `@cadence-day/extensions-check`: manifest validator and source scan | publishable, `0.x` |
-| `extensions/*` | one package per extension (`@cadence-day/ext-<id>`) | reference extensions arrive in E1 to E3 |
+| `extensions/calendar` | `@cadence-day/ext-calendar`: the Calendar reference extension | publishable, own `0.x` version |
+| `extensions/*` | one package per extension (`@cadence-day/ext-<id>`) | HealthKit and Location arrive in E2 and E3 |
 
 The three packages are published to npm as built JavaScript plus `.d.ts`
 (`dist/`), with provenance, from one fixed `0.x` version. An extension reads only the data its manifest
@@ -28,15 +29,16 @@ npm run check:manifest && npm run check:scan && npm run test:fake-host
 ```
 
 The last three run the built `packages/check` and `packages/testing` over
-every extension; they pass vacuously while the repo holds none.
+every extension; each extension's own fake-host tests run in `npm test`.
 
 ## Releases
 
 Every PR that changes package or extension source carries a changeset
 (`npm run changeset`). After merges, a bot keeps one **Version packages** PR
 open. When the owner merges it, the release workflow publishes the three
-packages to npm with provenance, tags, and creates GitHub releases, with no
-manual step. Only the owner merges into `main`; nobody runs `npm publish` by
+packages, and every extension with a new version, to npm with provenance,
+tags, and creates GitHub releases, with no manual step. Extensions version on
+their own, outside the SDK's fixed group. Only the owner merges into `main`; nobody runs `npm publish` by
 hand. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contribute
