@@ -1,0 +1,5 @@
+import { View } from "react-native";
+import { useTimelineStore } from "@/features/timeline/store";
+import axios from "axios";
+import { secret } from "../../outside";
+export const x = [View, useTimelineStore, axios, secret];

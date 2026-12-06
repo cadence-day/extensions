@@ -1,0 +1,91 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cadence.day/schemas/extension-manifest-v1.json",
+  "title": "Cadence extension manifest, contractVersion 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "id", "name", "summary", "icon", "version", "author", "engine", "platforms", "capabilities", "widgets", "data", "locales"],
+  "properties": {
+    "contractVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "icon": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$" },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["cadence", "community"] },
+        "url": { "type": "string" }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sdk"],
+      "properties": { "sdk": { "type": "string", "pattern": "^[\\^~]?\\d+\\.\\d+\\.\\d+$" } }
+    },
+    "platforms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["ios", "web", "android"] } },
+    "flag": { "type": "string" },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "scope", "reason"],
+        "properties": {
+          "id": { "$ref": "#/$defs/capabilityId" },
+          "scope": { "type": "object" },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "optional": { "type": "boolean" }
+        }
+      }
+    },
+    "preferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "type", "default", "labelKey"],
+        "properties": {
+          "key": { "type": "string" },
+          "type": { "const": "boolean" },
+          "default": { "type": "boolean" },
+          "labelKey": { "type": "string" },
+          "dependsOn": { "type": "string" }
+        }
+      }
+    },
+    "widgets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "titleKey", "descriptionKey", "sizes", "defaultSize", "requires"],
+        "properties": {
+          "key": { "type": "string" },
+          "titleKey": { "type": "string" },
+          "descriptionKey": { "type": "string" },
+          "sizes": { "type": "array", "minItems": 1, "items": { "enum": ["square", "half", "flow"] } },
+          "defaultSize": { "enum": ["square", "half", "flow"] },
+          "requires": { "type": "array", "items": { "$ref": "#/$defs/capabilityId" } },
+          "hasDetail": { "type": "boolean" }
+        }
+      }
+    },
+    "detailSheet": { "type": "object", "additionalProperties": false, "required": ["key"], "properties": { "key": { "type": "string" } } },
+    "timesliceMetrics": { "type": "array", "items": { "type": "object" } },
+    "data": {
+      "type": "object",
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "type": "object", "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"] } } }
+    },
+    "locales": { "type": "object", "required": ["en"], "properties": { "en": { "type": "object", "additionalProperties": { "type": "string" } } } }
+  },
+  "$defs": {
+    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv"] }
+  }
+}

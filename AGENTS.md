@@ -11,7 +11,7 @@ extension runs in its JavaScript context, so the rules below are the product.
   diff and run the static checks instead.
 - CI uses `pull_request`, never `pull_request_target`, and holds no secret.
   Pin every GitHub Action to a full commit SHA.
-- The "never" list is code (`packages/check`, once extracted): imports only
+- The "never" list is code (`packages/check`): imports only
   `react`, the SDK and relative files; no runtime dependency beyond them; no
   `require`, `import()`, `eval`, `Function`, `globalThis`, `window`, `global`,
   `process`, `fetch`, `XMLHttpRequest`, `WebSocket`; no undeclared capability,
@@ -37,13 +37,12 @@ npm run lint && npm run typecheck && npm test
 npm run check:manifest && npm run check:scan && npm run test:fake-host
 ```
 
-`check:*` and `test:fake-host` are named stubs until the SDK is extracted
-(`scripts/ci/ext-checks.mjs`); they fail if an extension exists without the
-real package.
+`check:*` run `packages/check` over every `extensions/*`; `test:fake-host`
+runs the fake-host tests in `packages/testing` (`scripts/ci/ext-checks.mjs`).
 
 ## Layout
 
-`packages/sdk`, `packages/testing`, `packages/check` (placeholders until R2),
+`packages/sdk`, `packages/testing`, `packages/check` (extracted unchanged from the app's incubation copy),
 `extensions/*` (one workspace per extension), `scripts/ci/` (DCO check and
 stubs, with `node:test` tests), `.github/` (workflows, PR template, CODEOWNERS).
 

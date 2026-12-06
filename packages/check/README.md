@@ -1,8 +1,11 @@
 # @cadence-day/extensions-check
 
-Manifest validator and source scan for extensions.
+The manifest validator (`validateManifest`), the source scan (`scanSources`),
+`checkPackageJson` and `checkPackage`: the "never" list of the extensions PRD
+as code. One file of erasable TypeScript, loaded by Node's type stripping, so
+no build step is needed. Every rule has a failing case in `__tests__/`.
 
-Placeholder. The code is extracted unchanged from the app's incubation copy by
-the R2 task (cadence-day/cadence-app#1659). Until then this package is private
-and holds no source, and the CI jobs that need it are named stubs
-(`scripts/ci/ext-checks.mjs`).
+Extracted unchanged from the app's incubation copy. Entry points: `.`
+(`src/index.ts`) and the `cadence-ext-check` bin (`bin/check.mjs`).
+`npm run ext:manifest` and `npm run ext:scan` run it over every
+`extensions/*` (CI).
