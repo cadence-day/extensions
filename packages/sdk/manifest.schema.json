@@ -38,10 +38,20 @@
         "required": ["id", "scope", "reason"],
         "properties": {
           "id": { "$ref": "#/$defs/capabilityId" },
-          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both." },
+          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both. Since SDK 1.2.0 the auth.oauth and network.fetch scopes are typed below; packages/check also applies the provider rules (registry, no sensor capability beside network.fetch, platforms [\"ios\"], the token data item)." },
           "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
           "optional": { "type": "boolean" }
-        }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "id": { "const": "auth.oauth" } }, "required": ["id"] },
+            "then": { "properties": { "scope": { "$ref": "#/$defs/oauthScope" }, "optional": { "const": false } } }
+          },
+          {
+            "if": { "properties": { "id": { "const": "network.fetch" } }, "required": ["id"] },
+            "then": { "properties": { "scope": { "$ref": "#/$defs/fetchScope" } } }
+          }
+        ]
       }
     },
     "preferences": {
@@ -55,7 +65,19 @@
           "type": { "const": "boolean" },
           "default": { "type": "boolean" },
           "labelKey": { "type": "string" },
-          "dependsOn": { "type": "string" }
+          "dependsOn": { "type": "string" },
+          "gates": {
+            "description": "SDK 1.3.0. What this preference switches off while it is off: a health.hourly metric of the declared scope (left out of every query, its cards hidden), a widget key, or a timesliceMetrics key. packages/check refuses a target the manifest does not declare.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                { "type": "object", "additionalProperties": false, "required": ["metric"], "properties": { "metric": { "$ref": "#/$defs/healthMetric" } } },
+                { "type": "object", "additionalProperties": false, "required": ["widget"], "properties": { "widget": { "type": "string", "minLength": 1 } } },
+                { "type": "object", "additionalProperties": false, "required": ["card"], "properties": { "card": { "type": "string", "minLength": 1 } } }
+              ]
+            }
+          }
         }
       }
     },
@@ -77,11 +99,23 @@
       }
     },
     "detailSheet": { "type": "object", "additionalProperties": false, "required": ["key"], "properties": { "key": { "type": "string" } } },
-    "timesliceMetrics": { "type": "array", "items": { "type": "object" } },
+    "timesliceMetrics": { "type": "array", "items": { "$ref": "#/$defs/timesliceMetric" } },
     "data": {
       "type": "object",
       "required": ["items"],
-      "properties": { "items": { "type": "array", "items": { "type": "object", "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"] } } }
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"],
+            "properties": {
+              "store": { "enum": ["device-sqlite", "device-memory", "device-keychain", "supabase", "supabase-vault"] },
+              "encrypted": { "enum": ["file-protection", "cdv2", "vault", "keychain", "none"], "description": "keychain: SDK 1.2.0, the OAuth token item (store device-keychain)." }
+            }
+          }
+        }
+      }
     },
     "locales": {
       "type": "object",
@@ -92,6 +126,101 @@
     }
   },
   "$defs": {
-    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv"] }
+    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv", "auth.oauth", "network.fetch"] },
+    "healthMetric": {
+      "enum": ["heartRate", "steps", "activeEnergy", "sleep", "workouts", "mindfulMinutes", "distanceWalkingRunning", "distanceCycling", "flightsClimbed", "exerciseMinutes", "standHours", "restingHeartRate", "heartRateVariability"]
+    },
+    "metricUnit": { "enum": ["steps", "bpm", "kcal", "min", "h", "ms", "km", "mi", "m", "ft", "floors", "%"] },
+    "timesliceMetric": {
+      "description": "A Tier 1 card (PRD timeslice-sheet-widgets.md 6), typed and checked since SDK 1.3.0. packages/check also enforces kind/aggregate/renderer legality (METRIC_LEGALITY), source.id declared and source.metric inside its scope, keys unique among timesliceMetrics and widgets, the unit pairs (km/mi, m/ft), detail needing detailSheet with plain-JSON params within the press limits, and engine.sdk >= 1.3.0 for detail, precision or a locale-dependent unit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "description", "kind", "source", "aggregate", "renderer", "sizes", "icon"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "enum": ["count", "quantity", "duration", "level", "range"] },
+        "unit": {
+          "oneOf": [
+            { "$ref": "#/$defs/metricUnit" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["metric", "imperial"],
+              "properties": { "metric": { "$ref": "#/$defs/metricUnit" }, "imperial": { "$ref": "#/$defs/metricUnit" } }
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id", "metric"],
+          "properties": { "type": { "const": "capability" }, "id": { "const": "health.hourly" }, "metric": { "$ref": "#/$defs/healthMetric" } }
+        },
+        "aggregate": { "enum": ["sum", "count", "latest", "mean", "min", "max"] },
+        "renderer": { "enum": ["stat", "stat-range"] },
+        "sizes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["square", "half", "flow"] } },
+        "icon": { "type": "string", "minLength": 1 },
+        "goodDirection": { "enum": ["up", "down", "neutral"] },
+        "precision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decimals"],
+          "properties": {
+            "decimals": { "type": "integer", "minimum": 0, "maximum": 3 },
+            "decimalsBelowOne": { "type": "integer", "minimum": 0, "maximum": 3 },
+            "rounding": { "enum": ["half-up", "half-even", "floor", "ceil", "trunc"] }
+          }
+        },
+        "detail": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "params": { "description": "Plain JSON, at most 4 levels deep and 1024 characters as JSON (the press limits)." } }
+        }
+      }
+    },
+    "oauthScope": {
+      "description": "SDK 1.2.0 (PRD 11.1). provider, scopes and flow must match the provider registry (OAUTH_PROVIDERS). The capability's reason is shown before Connect.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "scopes", "pkce", "flow"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "pkce": { "const": "S256" },
+        "flow": { "enum": ["broker", "direct"] }
+      }
+    },
+    "fetchScope": {
+      "description": "SDK 1.2.0 (PRD 11.1). Needs auth.oauth; every host, prefix and method must be in the provider's registry entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts", "maxResponseKb", "perHour"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "pathPrefix", "methods"],
+            "properties": {
+              "host": {
+                "description": "Exact lower-case DNS name; HTTPS is implied. No scheme, port, path, IP address or wildcard.",
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9-]*[a-z-][a-z0-9-]*$"
+              },
+              "pathPrefix": { "type": "string", "pattern": "^/" },
+              "methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["GET", "POST"] } },
+              "graphql": { "const": "query-only" }
+            }
+          }
+        },
+        "maxResponseKb": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "perHour": { "type": "integer", "minimum": 1, "maximum": 120 }
+      }
+    }
   }
 }

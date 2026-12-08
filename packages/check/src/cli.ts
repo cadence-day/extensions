@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { validateManifest, scanSources, checkPackageJson, type Finding } from "./index.js";
-import { SDK_VERSION } from "@cadence-day/extensions-sdk/types";
+import { OAUTH_PROVIDERS, SDK_VERSION } from "@cadence-day/extensions-sdk";
 
 const SOURCE = /\.(tsx?|jsx?|mjs)$/;
 const json = (p: string): unknown => JSON.parse(readFileSync(p, "utf8"));
@@ -34,7 +34,7 @@ for (const name of dirs) {
     if (mode === "manifest") {
       const m = join(dir, "manifest.json");
       findings = existsSync(m)
-        ? validateManifest(json(m), SDK_VERSION)
+        ? validateManifest(json(m), SDK_VERSION, { providers: OAUTH_PROVIDERS })
         : [{ code: "manifest-malformed", message: "manifest.json is missing", path: "manifest.json" }];
       const pkg = join(dir, "package.json");
       if (existsSync(pkg)) findings.push(...checkPackageJson(json(pkg)));

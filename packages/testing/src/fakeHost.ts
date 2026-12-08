@@ -1,17 +1,25 @@
 /**
- * A fake engine host for extension tests (PRD §2, §3, §4): resolves only
+ * A fake engine host for extension tests (PRD §2, §3, §4, §11): resolves only
  * declared and granted capabilities, clamps windows and projects source rows
  * the way the engine does, supplies `ui`, `format` and `t`, renders widgets
  * and the detail sheet, and carries out presses (`openDetail`, `setParams`)
- * through the same rules as the engine (`resolvePress`, `clampWindow`). No app
- * import and no react-native.
+ * through the same rules as the engine (`resolvePress`, `clampWindow`). Since
+ * SDK 1.2.0 it also plays a provider account for `auth.oauth` and
+ * `network.fetch` (connected, disconnected, needing a reconnect), attaches a
+ * fake token the extension never sees, and answers the kill switch. Since
+ * SDK 1.3.0 it applies preferences (`gates`: hidden widgets and cards, gated
+ * metrics left out of queries; the read-only `preferences` prop) and presses
+ * and formats Tier 1 cards (`metricCards`, `pressMetric`, `formatMetric`). No
+ * app import and no react-native.
  */
 import { createElement, type ComponentType, type ReactElement } from "react";
 import {
-  CAPABILITY_MAX_DAYS, clampWindow, createTranslator, resolvePress, windowFor,
-  type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow,
-  type DetailContext, type ExtensionDefinition, type IssueCode, type PressOutcome, type SdkFormat, type SdkTranslate,
-  type SdkUi, type Span, type Surface, type TimesliceWidgetContext, type WidgetSize, type WidgetState,
+  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, gateScope,
+  isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, windowFor,
+  type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow, type ClosedGates,
+  type DetailContext, type EmptyReason, type ExtensionDefinition, type FetchRequest, type FetchResponse, type IssueCode,
+  type MeasurementSystem, type PreferenceValues, type PressOutcome, type SdkFormat, type SdkTranslate, type SdkUi, type Span,
+  type Surface, type TimesliceMetricDefinition, type TimesliceWidgetContext, type WidgetSize, type WidgetState,
 } from "@cadence-day/extensions-sdk";
 import {
   projectCalendarEvents, projectHealthHours, projectLocationSegments,
@@ -33,6 +41,8 @@ export const fakeFormat: SdkFormat = {
 const HOUR_MS = 3_600_000;
 /** What the engine sets when nothing a widget or sheet asked for came back (it then never calls `select`). */
 export const NO_DATA: WidgetState<never> = Object.freeze({ status: "empty", reason: "no-data" });
+/** What the engine sets when the kill switch lists the extension: before any request, `select` never called. */
+export const DISABLED: WidgetState<never> = Object.freeze({ status: "empty", reason: "unavailable.disabled" });
 
 /** What the engine's sources hold. Projected like the engine: window, all-day, fields, caps. */
 export interface FakeSources {
@@ -41,6 +51,38 @@ export interface FakeSources {
   locationSegments?: FakeLocationSegment[];
   kv?: Record<string, string>;
 }
+
+/** The provider account's state, as the engine's Keychain and settings entry hold it (PRD §11.2). */
+export type FakeConnection = "connected" | "disconnected" | "reconnect";
+
+/** A request the engine made to the provider: the extension's request plus the header only the engine adds. */
+export interface FakeProviderRequest extends FetchRequest {
+  /** `Bearer <token>`: the token an extension never sees in props, results or state. */
+  authorization: string;
+}
+
+/**
+ * The provider's answer. `json` is sent as the body (`text` wins when both
+ * are given, for a non-JSON body). A 3xx is a redirect, which the engine
+ * refuses. "network-error" and "timeout" keep the token and answer `no-data`.
+ */
+export type FakeProviderReply = { status: number; json?: unknown; text?: string } | "network-error" | "timeout";
+
+export interface FakeProviderOptions {
+  /** Default "connected". */
+  connection?: FakeConnection;
+  /** Answers every request the engine makes. Default: `{ status: 404, json: {} }`. */
+  respond?: (req: Readonly<FakeProviderRequest>) => FakeProviderReply;
+  /**
+   * What the refresh after a 401 does: "ok" (default; the token rotates and
+   * the request is retried once) or "invalid_grant" (the token is deleted:
+   * `reconnect`). A second 401 after a refresh is `reconnect` too.
+   */
+  refresh?: "ok" | "invalid_grant";
+}
+
+/** The access token the fake provider account starts with. A refresh appends `.r<n>`. */
+export const FAKE_ACCESS_TOKEN = "fake-oauth-access-token";
 
 export interface FakeHostOptions {
   /** Defaults to every non-optional declared capability. */
@@ -58,6 +100,18 @@ export interface FakeHostOptions {
   /** For `t` and `DetailContext.locale`. Default "en". */
   locale?: string;
   timeZone?: string;
+  /** The kill switch (`extension-status`, PRD §12.2): everything answers `unavailable.disabled` before any request. */
+  disabled?: boolean;
+  /** The provider account behind `auth.oauth` and `network.fetch` (SDK 1.2.0). */
+  provider?: FakeProviderOptions;
+  /**
+   * The user's stored preference values (SDK 1.3.0), as the settings store
+   * holds them. Missing keys take the manifest default. Change them later
+   * with `setPreference`.
+   */
+  preferences?: Record<string, boolean>;
+  /** The device's measurement system, for a card's `{ metric, imperial }` unit (SDK 1.3.0). Default "metric". */
+  measurementSystem?: MeasurementSystem;
 }
 
 export interface ResolveAt {
@@ -118,43 +172,138 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   /** Every detail sheet opened, in order. */
   const details: FakeDetail[] = [];
 
-  const scopeOf = <C extends CapabilityId>(id: C) => declared.find((c) => c.id === id)?.scope as CapabilityScope[C] | undefined;
+  /* ---------- preferences (SDK 1.3.0) ---------- */
+  const stored: Record<string, boolean> = { ...(opts.preferences ?? {}) };
+  let preferences: PreferenceValues = effectivePreferences(manifest.preferences, stored);
+  let gates: ClosedGates = preferenceGates(manifest, preferences);
 
-  function resolveOne(q: CapabilityQuery, at: Required<Pick<ResolveAt, "surface" | "anchor">> & ResolveAt): unknown {
+  /** The declared scope, with the gated metrics taken out (null: nothing left to read). */
+  const scopeOf = <C extends CapabilityId>(id: C): CapabilityScope[C] | null | undefined => {
+    const scope = declared.find((c) => c.id === id)?.scope as CapabilityScope[C] | undefined;
+    return scope === undefined ? undefined : gateScope(id, scope, gates);
+  };
+
+  type Outcome = { ok: true; value: unknown } | { ok: false; reason: EmptyReason };
+  const EMPTY: Outcome = { ok: false, reason: "no-data" };
+  const ready = (value: unknown): Outcome => (value === undefined ? EMPTY : { ok: true, value });
+
+  /* ---------- the provider account (SDK 1.2.0) ---------- */
+  const providerOpts = opts.provider ?? {};
+  let connection: FakeConnection = providerOpts.connection ?? "connected";
+  let token = FAKE_ACCESS_TOKEN;
+  let refreshes = 0;
+  /** Every request sent; its length is also the hour's budget used (`now` is fixed, so one hour). */
+  const requests: FakeProviderRequest[] = [];
+  let budgetUsed = 0;
+
+  function send(req: Readonly<FetchRequest>): FakeProviderReply {
+    const r = Object.freeze({ ...req, authorization: `Bearer ${token}` });
+    requests.push(r);
+    return (providerOpts.respond ?? (() => ({ status: 404, json: {} })))(r);
+  }
+
+  /**
+   * PRD §11.2 steps 7 to 9, in order: check the request against the grant;
+   * check the hour's budget; read the Keychain (not connected:
+   * `unavailable.permission`; needs a reconnect: `unavailable.reconnect`);
+   * send with the token; on a 401 one refresh and one retry; an
+   * `invalid_grant` refresh or a second 401 deletes the token. One query uses
+   * one unit of `perHour`, the retry included.
+   */
+  function fetchOne(q: CapabilityQuery): Outcome {
+    const scope = scopeOf("network.fetch");
+    if (!scope) return EMPTY;
+    const req = checkFetchRequest(scope, q.params);
+    if (!req) return EMPTY;
+    if (budgetUsed >= scope.perHour) return EMPTY;
+    if (!granted.has("auth.oauth") || !declaredIds.has("auth.oauth") || connection === "disconnected") {
+      return { ok: false, reason: "unavailable.permission" };
+    }
+    if (connection === "reconnect") return { ok: false, reason: "unavailable.reconnect" };
+    budgetUsed++;
+    let reply = send(req);
+    if (typeof reply === "object" && reply.status === 401) {
+      if (providerOpts.refresh === "invalid_grant") {
+        connection = "reconnect";
+        return { ok: false, reason: "unavailable.reconnect" };
+      }
+      refreshes++;
+      token = `${FAKE_ACCESS_TOKEN}.r${refreshes}`;
+      reply = send(req);
+      if (typeof reply === "object" && reply.status === 401) {
+        connection = "reconnect";
+        return { ok: false, reason: "unavailable.reconnect" };
+      }
+    }
+    if (typeof reply !== "object") return EMPTY; // network error or timeout: the token is kept
+    const body = reply.text !== undefined ? reply.text : reply.json !== undefined ? JSON.stringify(reply.json) : null;
+    const res: FetchResponse | null = acceptFetchResponse(reply.status, body, scope.maxResponseKb);
+    return res ? { ok: true, value: res } : EMPTY;
+  }
+
+  function resolveOne(q: CapabilityQuery, at: Required<Pick<ResolveAt, "surface" | "anchor">> & ResolveAt): Outcome {
     const id = q.capability;
-    if (!granted.has(id) || !declaredIds.has(id)) return undefined;
-    if (opts.data && id in opts.data) return structuredClone(opts.data[id]);
+    if (!granted.has(id) || !declaredIds.has(id)) return EMPTY;
+    if (opts.disabled) return { ok: false, reason: "unavailable.disabled" };
+    if (opts.data && id in opts.data) return ready(structuredClone((opts.data as Record<string, unknown>)[id]));
+    if (id === "network.fetch") return fetchOne(q);
+    if (id === "auth.oauth") return EMPTY; // never queried: the token stays in the engine
     const src = opts.sources;
-    if (!src) return undefined;
+    if (!src) return EMPTY;
     if (id === "timeslice.context") {
       const c = at.timeslice;
-      return c ? Object.freeze({ timesliceId: c.timesliceId, startMs: c.startMs, endMs: Math.min(c.endMs, now), isCurrent: c.endMs > now, activityColor: c.activityColor }) : undefined;
+      return ready(c ? Object.freeze({ timesliceId: c.timesliceId, startMs: c.startMs, endMs: Math.min(c.endMs, now), isCurrent: c.endMs > now, activityColor: c.activityColor }) : undefined);
     }
-    if (id === "storage.kv") return src.kv ? Object.freeze({ ...src.kv }) : undefined;
-    const scope = scopeOf(id as Windowed) as { window: CapabilityWindow; detailWindow?: CapabilityWindow } | undefined;
-    if (!scope) return undefined;
+    if (id === "storage.kv") return ready(src.kv ? Object.freeze({ ...src.kv }) : undefined);
+    const scope = scopeOf(id as Windowed) as { window: CapabilityWindow; detailWindow?: CapabilityWindow } | null | undefined;
+    if (!scope) return EMPTY;
     const span = clampWindow(windowFor(scope, at.surface), at.anchor, now, CAPABILITY_MAX_DAYS[id as Windowed], q.params ?? {}, at.surface);
-    if (!span) return undefined;
+    if (!span) return EMPTY;
     if (id === "calendar.events") {
-      return src.calendarEvents ? projectCalendarEvents(src.calendarEvents, span, scope as CapabilityScope["calendar.events"]) : undefined;
+      return ready(src.calendarEvents ? projectCalendarEvents(src.calendarEvents, span, scope as CapabilityScope["calendar.events"]) : undefined);
     }
     if (id === "health.hourly") {
       const rows = projectHealthHours(src.healthHours ?? [], span, scope as CapabilityScope["health.hourly"]);
-      return rows.length ? rows : undefined;
+      return ready(rows.length ? rows : undefined);
     }
     const segs = projectLocationSegments(src.locationSegments ?? [], span, scope as CapabilityScope["location.segments"]);
-    return segs.length ? segs : undefined;
+    return ready(segs.length ? segs : undefined);
+  }
+
+  /**
+   * Ready data per capability, plus the first reason that is not `no-data`
+   * (what the engine shows when nothing came back). `network.fetch` results
+   * are keyed by each query's `key`; a query with a missing or malformed key
+   * is not run, and of two with the same key only the first is.
+   */
+  function resolveWithReason(queries: readonly CapabilityQuery[], at: ResolveAt = {}): { results: CapabilityResults; reason: EmptyReason } {
+    const full = { ...at, surface: at.surface ?? "widget", anchor: at.anchor ?? { startMs: now - HOUR_MS, endMs: now } };
+    const out: Record<string, unknown> = {};
+    const fetched: Record<string, FetchResponse> = {};
+    const keys = new Set<string>();
+    const legacyFetch = !!opts.data && "network.fetch" in opts.data;
+    let reason: EmptyReason = "no-data";
+    for (const q of queries) {
+      const keyed = q.capability === "network.fetch" && !legacyFetch;
+      if (keyed) {
+        if (!isFetchKey(q.key) || keys.has(q.key)) continue;
+        keys.add(q.key);
+      }
+      const o = resolveOne(q, full);
+      if (!o.ok) {
+        if (reason === "no-data") reason = o.reason;
+        continue;
+      }
+      if (keyed) fetched[q.key as string] = o.value as FetchResponse;
+      else out[q.capability] = o.value;
+    }
+    if (Object.keys(fetched).length) out["network.fetch"] = Object.freeze(fetched);
+    return { results: out as CapabilityResults, reason };
   }
 
   /** An undeclared or ungranted capability is simply absent, like "no data". */
   function resolve(queries: readonly CapabilityQuery[], at: ResolveAt = {}): CapabilityResults {
-    const full = { ...at, surface: at.surface ?? "widget", anchor: at.anchor ?? { startMs: now - HOUR_MS, endMs: now } };
-    const out: CapabilityResults = {};
-    for (const q of queries) {
-      const v = resolveOne(q, full);
-      if (v !== undefined) out[q.capability] = v;
-    }
-    return out;
+    return resolveWithReason(queries, at).results;
   }
 
   /** request → declared cut → resolve → select, as the engine runs it; untrusted output becomes NO_DATA. */
@@ -166,8 +315,11 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       report("data-unexpected");
       return { queries: [], state: NO_DATA as WidgetState<unknown> };
     }
-    const results = resolve(queries, at);
-    if (queries.length > 0 && Object.keys(results).length === 0) return { queries, state: NO_DATA as WidgetState<unknown> };
+    if (opts.disabled) return { queries, state: DISABLED as WidgetState<unknown> };
+    const { results, reason } = resolveWithReason(queries, at);
+    if (queries.length > 0 && Object.keys(results).length === 0) {
+      return { queries, state: (reason === "no-data" ? NO_DATA : Object.freeze({ status: "empty", reason })) as WidgetState<unknown> };
+    }
     try {
       const s = select(results);
       if (isWidgetState(s)) return { queries, state: s };
@@ -229,7 +381,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       get closed() { return closed; },
       element: () =>
         createElement(sheet.Component, {
-          state, params, mode, ui, format: fakeFormat, t,
+          state, params, mode, ui, format: fakeFormat, t, preferences,
           setParams: (next: unknown) => detail.setParams(next),
           close: () => detail.close(),
         }),
@@ -252,12 +404,72 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     return detail;
   }
 
+  function cardOf(key: string): TimesliceMetricDefinition {
+    const card = (manifest.timesliceMetrics ?? []).find((c) => c.key === key);
+    if (!card) throw new Error(`no timesliceMetrics card "${key}"`);
+    return card;
+  }
+  /** A card is on the sheet when its source capability is declared and granted and no preference hides it. */
+  const cardVisible = (card: TimesliceMetricDefinition) =>
+    declaredIds.has(card.source.id) && granted.has(card.source.id) && !gates.cards.has(card.key);
+  const hasSheet = !!manifest.detailSheet && !!def.detailSheet;
+
   return {
     ui, issues, t, resolve, details, now,
-    /** The element the host mounts, or null when a required capability is not granted (widget absent). */
+    /** The values components receive as `preferences` (SDK 1.3.0): effective, frozen. */
+    get preferences(): PreferenceValues { return preferences; },
+    /** What the preferences that are off switch off: metrics, widgets and cards. */
+    get gates(): ClosedGates { return gates; },
+    /** The settings screen's switch: stores `value` and re-applies every gate. */
+    setPreference(key: string, value: boolean): void {
+      stored[key] = value;
+      preferences = effectivePreferences(manifest.preferences, stored);
+      gates = preferenceGates(manifest, preferences);
+    },
+    /** The Tier 1 cards the sheet shows (SDK 1.3.0), in manifest order: granted source, not hidden by a preference. */
+    metricCards(): string[] {
+      return (manifest.timesliceMetrics ?? []).filter(cardVisible).map((c) => c.key);
+    },
+    /**
+     * A tap on a Tier 1 card (SDK 1.3.0): with `detail`, opens the detail sheet
+     * with its params, through `metricPress` and `resolvePress` like the
+     * engine. A card without `detail`, a hidden card, or sample mode: ignored.
+     */
+    pressMetric(key: string, ctx: TimesliceWidgetContext, mode: "live" | "sample" = "live"): PressResult {
+      const card = cardOf(key);
+      const press = cardVisible(card) ? metricPress(card) : null;
+      if (!press) return { outcome: { kind: "ignored" } };
+      const outcome = resolvePress(press, { surface: "widget", mode, hasDetail: hasSheet });
+      if (outcome.kind === "invalid") report("press-invalid");
+      if (outcome.kind === "openDetail") return { outcome, detail: openDetail({ context: ctx, params: outcome.params }) };
+      return { outcome };
+    },
+    /**
+     * How a Tier 1 card writes `value` (SDK 1.3.0): `roundMetric` with the
+     * card's `precision`, the unit from `pickUnit` for the host's measurement
+     * system, then `format.number`. Empty string for a non-finite value.
+     */
+    formatMetric(key: string, value: number): string {
+      const card = cardOf(key);
+      const r = roundMetric(value, card.precision);
+      if (!r) return "";
+      const unit = pickUnit(card.unit, opts.measurementSystem ?? "metric");
+      return fakeFormat.number(r.value, { digits: r.digits, ...(unit ? { unit } : {}) });
+    },
+    /** The provider account: its state, every request the engine sent (with the header it added), refreshes. */
+    provider: {
+      get connection(): FakeConnection { return connection; },
+      get requests(): readonly Readonly<FakeProviderRequest>[] { return requests; },
+      get refreshes(): number { return refreshes; },
+      /** Gallery "Connect" succeeded: a fresh token. */
+      connect(): void { connection = "connected"; token = FAKE_ACCESS_TOKEN; },
+      /** "Disconnect": the token is deleted. */
+      disconnect(): void { connection = "disconnected"; },
+    },
+    /** The element the host mounts, or null when a required capability is not granted or a preference hides it (widget absent). */
     renderWidget(key: string, o: { ctx: TimesliceWidgetContext; size?: WidgetSize; mode?: "live" | "sample"; seed?: number }): ReactElement | null {
       const { entry, widget, hasDetail } = widgetParts(key);
-      if (!entry.requires.every((r) => granted.has(r))) return null;
+      if (!entry.requires.every((r) => granted.has(r)) || gates.widgets.has(key)) return null;
       const size = o.size ?? entry.defaultSize;
       const mode = o.mode ?? "live";
       const anchor = { startMs: o.ctx.startMs, endMs: Math.min(o.ctx.endMs, now) };
@@ -265,7 +477,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         ? widget.fixtures(o.seed ?? 1, size)
         : run(() => widget.request(o.ctx), (res) => widget.select(res, o.ctx), { surface: "widget", anchor, timeslice: o.ctx }).state;
       const open = hasDetail && mode === "live" ? (params?: unknown) => void openDetail({ context: o.ctx, params }) : undefined;
-      return createElement(widget.Component, { state, size, mode, ui, format: fakeFormat, t, openDetail: open });
+      return createElement(widget.Component, { state, size, mode, ui, format: fakeFormat, t, preferences, openDetail: open });
     },
     openDetail,
     /**
@@ -275,6 +487,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
      */
     pressWidget(key: string, ctx: TimesliceWidgetContext, action?: unknown, mode: "live" | "sample" = "live"): PressResult {
       const { hasDetail } = widgetParts(key);
+      if (gates.widgets.has(key)) return { outcome: { kind: "ignored" } };
       const outcome: PressOutcome = action === undefined
         ? (hasDetail ? (mode === "live" ? { kind: "openDetail", params: undefined } : { kind: "ignored" }) : { kind: "ignored" })
         : resolvePress(action, { surface: "widget", mode, hasDetail });

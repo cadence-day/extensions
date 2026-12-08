@@ -1,0 +1,5 @@
+// A provider extension may declare requests, never make one (PRD 11.1 rule 6).
+export async function activities(token: string) {
+  const res = await fetch("https://www.strava.com/api/v3/athlete/activities", { headers: { Authorization: `Bearer ${token}` } });
+  return res.json();
+}

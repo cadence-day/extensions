@@ -16,8 +16,12 @@ extension runs in its JavaScript context, so the rules below are the product.
   `require`, `import()`, `eval`, `Function`, `globalThis`, `window`, `global`,
   `process`, `fetch`, `XMLHttpRequest`, `WebSocket`; no undeclared capability,
   metric or wider window. Relaxing a rule is the owner's decision.
-- Network, secrets, writes and native access are not capabilities in v1.
-  Refuse requests for them.
+- Secrets, writes and native access are not capabilities in v1. Refuse
+  requests for them. The only network is SDK 1.2.0's `auth.oauth` plus
+  `network.fetch` (PRD §11.1): read-only scopes and hosts from Cadence's
+  provider registry (`OAUTH_PROVIDERS`), requests made by the engine, iOS
+  only, never beside health, location or calendar. A new provider, scope or
+  host is Cadence's to add, never a contributor PR's.
 - Adding or widening a capability, an SDK primitive or the manifest is an
   engine change in the closed app: file an issue, do not open a PR that
   assumes it.

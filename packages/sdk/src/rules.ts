@@ -8,6 +8,7 @@ import type {
   CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, PressAction, SdkTranslate, Surface,
   SwatchValue, WindowParams,
 } from "./types.js";
+import { jsonCopy } from "./json.js";
 
 /** The catalogue's longest window per capability, in days (PRD §4). */
 export const CAPABILITY_MAX_DAYS = {
@@ -63,8 +64,19 @@ export function clampDayOffset(v: unknown, maxDays: number): number {
  * - `fragment`: the anchor (the fragment, or the detail context's window);
  * - `day`: the anchor's local day, moved by `params.dayOffset` on the detail
  *   surface only (see `clampDayOffset`);
- * - `lastDays`: the last `max` local days up to now, narrowed by `params.days`.
+ * - `lastDays`: the last `max` local days, narrowed by `params.days`. On the
+ *   widget surface they end today (at now). On the detail surface (1.3.0)
+ *   they end with the anchor's local day, the detail day, so a sheet opened
+ *   from a past fragment sees the days up to that fragment, never the days
+ *   after it; opened from today, nothing changes.
  * Always cut at `nowMs`. Null when nothing of it is before now.
+ *
+ * Why anchor rather than hand the sheet a `nowMs` (1.3.0 decision): with a
+ * clock the sheet could only draw the days the engine chose (ending today);
+ * it still could not see the days before a past fragment that a `lastDays`
+ * window of the same width covers when it ends on that fragment's day. The
+ * anchor keeps the width and the cut at now, so it never widens a grant, and
+ * an extension stays clock-free.
  */
 export function clampWindow(
   window: CapabilityWindow,
@@ -83,7 +95,9 @@ export function clampWindow(
     const granted = clampDays(window.max, maxDays);
     if (granted === null) return null;
     const days = clampDays(params.days, granted) ?? granted;
-    span = { startMs: startOfLocalDay(nowMs, 1 - days), endMs: nowMs };
+    span = surface === "detail"
+      ? { startMs: startOfLocalDay(anchor.startMs, 1 - days), endMs: startOfLocalDay(anchor.startMs, 1) }
+      : { startMs: startOfLocalDay(nowMs, 1 - days), endMs: nowMs };
   }
   const endMs = Math.min(span.endMs, nowMs);
   return span.startMs < endMs ? { startMs: span.startMs, endMs } : null;
@@ -107,31 +121,6 @@ export function clampScopeWindow(
 export const PRESS_PARAMS_MAX_DEPTH = 4;
 export const PRESS_PARAMS_MAX_CHARS = 1024;
 
-/** A deep copy of plain JSON data, or `undefined` when anything in it is not plain JSON. */
-function jsonCopy(v: unknown, depth: number): { ok: true; value: unknown } | { ok: false } {
-  if (v === null || typeof v === "string" || typeof v === "boolean") return { ok: true, value: v };
-  if (typeof v === "number") return Number.isFinite(v) ? { ok: true, value: v } : { ok: false };
-  if (typeof v !== "object" || depth >= PRESS_PARAMS_MAX_DEPTH) return { ok: false };
-  if (Array.isArray(v)) {
-    const out: unknown[] = [];
-    for (const x of v) {
-      const c = jsonCopy(x, depth + 1);
-      if (!c.ok) return c;
-      out.push(c.value);
-    }
-    return { ok: true, value: Object.freeze(out) };
-  }
-  const proto = Object.getPrototypeOf(v);
-  if (proto !== Object.prototype && proto !== null) return { ok: false };
-  const out: Record<string, unknown> = {};
-  for (const k of Object.keys(v)) {
-    const c = jsonCopy((v as Record<string, unknown>)[k], depth + 1);
-    if (!c.ok) return c;
-    out[k] = c.value;
-  }
-  return { ok: true, value: Object.freeze(out) };
-}
-
 /**
  * A press as data, validated and copied (deep-frozen), or null. Only
  * `{ action: "openDetail", params? }` and `{ action: "setParams", params }`
@@ -147,7 +136,7 @@ export function checkPress(value: unknown): PressAction | null {
   if (v.params === undefined) {
     return v.action === "openDetail" ? Object.freeze({ action: "openDetail" as const }) : null;
   }
-  const c = jsonCopy(v.params, 0);
+  const c = jsonCopy(v.params, PRESS_PARAMS_MAX_DEPTH);
   if (!c.ok || JSON.stringify(c.value).length > PRESS_PARAMS_MAX_CHARS) return null;
   return Object.freeze({ action: v.action, params: c.value });
 }
