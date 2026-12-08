@@ -64,8 +64,19 @@ export function clampDayOffset(v: unknown, maxDays: number): number {
  * - `fragment`: the anchor (the fragment, or the detail context's window);
  * - `day`: the anchor's local day, moved by `params.dayOffset` on the detail
  *   surface only (see `clampDayOffset`);
- * - `lastDays`: the last `max` local days up to now, narrowed by `params.days`.
+ * - `lastDays`: the last `max` local days, narrowed by `params.days`. On the
+ *   widget surface they end today (at now). On the detail surface (1.3.0)
+ *   they end with the anchor's local day, the detail day, so a sheet opened
+ *   from a past fragment sees the days up to that fragment, never the days
+ *   after it; opened from today, nothing changes.
  * Always cut at `nowMs`. Null when nothing of it is before now.
+ *
+ * Why anchor rather than hand the sheet a `nowMs` (1.3.0 decision): with a
+ * clock the sheet could only draw the days the engine chose (ending today);
+ * it still could not see the days before a past fragment that a `lastDays`
+ * window of the same width covers when it ends on that fragment's day. The
+ * anchor keeps the width and the cut at now, so it never widens a grant, and
+ * an extension stays clock-free.
  */
 export function clampWindow(
   window: CapabilityWindow,
@@ -84,7 +95,9 @@ export function clampWindow(
     const granted = clampDays(window.max, maxDays);
     if (granted === null) return null;
     const days = clampDays(params.days, granted) ?? granted;
-    span = { startMs: startOfLocalDay(nowMs, 1 - days), endMs: nowMs };
+    span = surface === "detail"
+      ? { startMs: startOfLocalDay(anchor.startMs, 1 - days), endMs: startOfLocalDay(anchor.startMs, 1) }
+      : { startMs: startOfLocalDay(nowMs, 1 - days), endMs: nowMs };
   }
   const endMs = Math.min(span.endMs, nowMs);
   return span.startMs < endMs ? { startMs: span.startMs, endMs } : null;

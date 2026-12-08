@@ -6,16 +6,20 @@
  * through the same rules as the engine (`resolvePress`, `clampWindow`). Since
  * SDK 1.2.0 it also plays a provider account for `auth.oauth` and
  * `network.fetch` (connected, disconnected, needing a reconnect), attaches a
- * fake token the extension never sees, and answers the kill switch. No app
- * import and no react-native.
+ * fake token the extension never sees, and answers the kill switch. Since
+ * SDK 1.3.0 it applies preferences (`gates`: hidden widgets and cards, gated
+ * metrics left out of queries; the read-only `preferences` prop) and presses
+ * and formats Tier 1 cards (`metricCards`, `pressMetric`, `formatMetric`). No
+ * app import and no react-native.
  */
 import { createElement, type ComponentType, type ReactElement } from "react";
 import {
-  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, isFetchKey, resolvePress, windowFor,
-  type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow,
+  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, gateScope,
+  isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, windowFor,
+  type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow, type ClosedGates,
   type DetailContext, type EmptyReason, type ExtensionDefinition, type FetchRequest, type FetchResponse, type IssueCode,
-  type PressOutcome, type SdkFormat, type SdkTranslate, type SdkUi, type Span, type Surface, type TimesliceWidgetContext,
-  type WidgetSize, type WidgetState,
+  type MeasurementSystem, type PreferenceValues, type PressOutcome, type SdkFormat, type SdkTranslate, type SdkUi, type Span,
+  type Surface, type TimesliceMetricDefinition, type TimesliceWidgetContext, type WidgetSize, type WidgetState,
 } from "@cadence-day/extensions-sdk";
 import {
   projectCalendarEvents, projectHealthHours, projectLocationSegments,
@@ -100,6 +104,14 @@ export interface FakeHostOptions {
   disabled?: boolean;
   /** The provider account behind `auth.oauth` and `network.fetch` (SDK 1.2.0). */
   provider?: FakeProviderOptions;
+  /**
+   * The user's stored preference values (SDK 1.3.0), as the settings store
+   * holds them. Missing keys take the manifest default. Change them later
+   * with `setPreference`.
+   */
+  preferences?: Record<string, boolean>;
+  /** The device's measurement system, for a card's `{ metric, imperial }` unit (SDK 1.3.0). Default "metric". */
+  measurementSystem?: MeasurementSystem;
 }
 
 export interface ResolveAt {
@@ -160,7 +172,16 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   /** Every detail sheet opened, in order. */
   const details: FakeDetail[] = [];
 
-  const scopeOf = <C extends CapabilityId>(id: C) => declared.find((c) => c.id === id)?.scope as CapabilityScope[C] | undefined;
+  /* ---------- preferences (SDK 1.3.0) ---------- */
+  const stored: Record<string, boolean> = { ...(opts.preferences ?? {}) };
+  let preferences: PreferenceValues = effectivePreferences(manifest.preferences, stored);
+  let gates: ClosedGates = preferenceGates(manifest, preferences);
+
+  /** The declared scope, with the gated metrics taken out (null: nothing left to read). */
+  const scopeOf = <C extends CapabilityId>(id: C): CapabilityScope[C] | null | undefined => {
+    const scope = declared.find((c) => c.id === id)?.scope as CapabilityScope[C] | undefined;
+    return scope === undefined ? undefined : gateScope(id, scope, gates);
+  };
 
   type Outcome = { ok: true; value: unknown } | { ok: false; reason: EmptyReason };
   const EMPTY: Outcome = { ok: false, reason: "no-data" };
@@ -234,7 +255,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       return ready(c ? Object.freeze({ timesliceId: c.timesliceId, startMs: c.startMs, endMs: Math.min(c.endMs, now), isCurrent: c.endMs > now, activityColor: c.activityColor }) : undefined);
     }
     if (id === "storage.kv") return ready(src.kv ? Object.freeze({ ...src.kv }) : undefined);
-    const scope = scopeOf(id as Windowed) as { window: CapabilityWindow; detailWindow?: CapabilityWindow } | undefined;
+    const scope = scopeOf(id as Windowed) as { window: CapabilityWindow; detailWindow?: CapabilityWindow } | null | undefined;
     if (!scope) return EMPTY;
     const span = clampWindow(windowFor(scope, at.surface), at.anchor, now, CAPABILITY_MAX_DAYS[id as Windowed], q.params ?? {}, at.surface);
     if (!span) return EMPTY;
@@ -360,7 +381,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       get closed() { return closed; },
       element: () =>
         createElement(sheet.Component, {
-          state, params, mode, ui, format: fakeFormat, t,
+          state, params, mode, ui, format: fakeFormat, t, preferences,
           setParams: (next: unknown) => detail.setParams(next),
           close: () => detail.close(),
         }),
@@ -383,8 +404,58 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     return detail;
   }
 
+  function cardOf(key: string): TimesliceMetricDefinition {
+    const card = (manifest.timesliceMetrics ?? []).find((c) => c.key === key);
+    if (!card) throw new Error(`no timesliceMetrics card "${key}"`);
+    return card;
+  }
+  /** A card is on the sheet when its source capability is declared and granted and no preference hides it. */
+  const cardVisible = (card: TimesliceMetricDefinition) =>
+    declaredIds.has(card.source.id) && granted.has(card.source.id) && !gates.cards.has(card.key);
+  const hasSheet = !!manifest.detailSheet && !!def.detailSheet;
+
   return {
     ui, issues, t, resolve, details, now,
+    /** The values components receive as `preferences` (SDK 1.3.0): effective, frozen. */
+    get preferences(): PreferenceValues { return preferences; },
+    /** What the preferences that are off switch off: metrics, widgets and cards. */
+    get gates(): ClosedGates { return gates; },
+    /** The settings screen's switch: stores `value` and re-applies every gate. */
+    setPreference(key: string, value: boolean): void {
+      stored[key] = value;
+      preferences = effectivePreferences(manifest.preferences, stored);
+      gates = preferenceGates(manifest, preferences);
+    },
+    /** The Tier 1 cards the sheet shows (SDK 1.3.0), in manifest order: granted source, not hidden by a preference. */
+    metricCards(): string[] {
+      return (manifest.timesliceMetrics ?? []).filter(cardVisible).map((c) => c.key);
+    },
+    /**
+     * A tap on a Tier 1 card (SDK 1.3.0): with `detail`, opens the detail sheet
+     * with its params, through `metricPress` and `resolvePress` like the
+     * engine. A card without `detail`, a hidden card, or sample mode: ignored.
+     */
+    pressMetric(key: string, ctx: TimesliceWidgetContext, mode: "live" | "sample" = "live"): PressResult {
+      const card = cardOf(key);
+      const press = cardVisible(card) ? metricPress(card) : null;
+      if (!press) return { outcome: { kind: "ignored" } };
+      const outcome = resolvePress(press, { surface: "widget", mode, hasDetail: hasSheet });
+      if (outcome.kind === "invalid") report("press-invalid");
+      if (outcome.kind === "openDetail") return { outcome, detail: openDetail({ context: ctx, params: outcome.params }) };
+      return { outcome };
+    },
+    /**
+     * How a Tier 1 card writes `value` (SDK 1.3.0): `roundMetric` with the
+     * card's `precision`, the unit from `pickUnit` for the host's measurement
+     * system, then `format.number`. Empty string for a non-finite value.
+     */
+    formatMetric(key: string, value: number): string {
+      const card = cardOf(key);
+      const r = roundMetric(value, card.precision);
+      if (!r) return "";
+      const unit = pickUnit(card.unit, opts.measurementSystem ?? "metric");
+      return fakeFormat.number(r.value, { digits: r.digits, ...(unit ? { unit } : {}) });
+    },
     /** The provider account: its state, every request the engine sent (with the header it added), refreshes. */
     provider: {
       get connection(): FakeConnection { return connection; },
@@ -395,10 +466,10 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       /** "Disconnect": the token is deleted. */
       disconnect(): void { connection = "disconnected"; },
     },
-    /** The element the host mounts, or null when a required capability is not granted (widget absent). */
+    /** The element the host mounts, or null when a required capability is not granted or a preference hides it (widget absent). */
     renderWidget(key: string, o: { ctx: TimesliceWidgetContext; size?: WidgetSize; mode?: "live" | "sample"; seed?: number }): ReactElement | null {
       const { entry, widget, hasDetail } = widgetParts(key);
-      if (!entry.requires.every((r) => granted.has(r))) return null;
+      if (!entry.requires.every((r) => granted.has(r)) || gates.widgets.has(key)) return null;
       const size = o.size ?? entry.defaultSize;
       const mode = o.mode ?? "live";
       const anchor = { startMs: o.ctx.startMs, endMs: Math.min(o.ctx.endMs, now) };
@@ -406,7 +477,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         ? widget.fixtures(o.seed ?? 1, size)
         : run(() => widget.request(o.ctx), (res) => widget.select(res, o.ctx), { surface: "widget", anchor, timeslice: o.ctx }).state;
       const open = hasDetail && mode === "live" ? (params?: unknown) => void openDetail({ context: o.ctx, params }) : undefined;
-      return createElement(widget.Component, { state, size, mode, ui, format: fakeFormat, t, openDetail: open });
+      return createElement(widget.Component, { state, size, mode, ui, format: fakeFormat, t, preferences, openDetail: open });
     },
     openDetail,
     /**
@@ -416,6 +487,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
      */
     pressWidget(key: string, ctx: TimesliceWidgetContext, action?: unknown, mode: "live" | "sample" = "live"): PressResult {
       const { hasDetail } = widgetParts(key);
+      if (gates.widgets.has(key)) return { outcome: { kind: "ignored" } };
       const outcome: PressOutcome = action === undefined
         ? (hasDetail ? (mode === "live" ? { kind: "openDetail", params: undefined } : { kind: "ignored" }) : { kind: "ignored" })
         : resolvePress(action, { surface: "widget", mode, hasDetail });

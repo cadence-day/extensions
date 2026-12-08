@@ -17,7 +17,10 @@ The three packages are published to npm as built JavaScript plus `.d.ts`
 declares, through the SDK, and has no secret, write or native access. Since
 SDK 1.2.0 a provider extension may read the user's own account at a provider
 Cadence registered (`auth.oauth` plus `network.fetch`): the engine makes every
-request and holds the token; extension code never makes a request.
+request and holds the token; extension code never makes a request. Since
+SDK 1.3.0 the zero-code Tier 1 cards (`timesliceMetrics`) are typed and
+checked, can open the extension's detail sheet, and set their rounding and a
+locale-dependent unit; preferences declare what they switch off (`gates`).
 
 ## Develop
 

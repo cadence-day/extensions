@@ -37,6 +37,25 @@ a higher `maxResponseKb` or `perHour`. `broker` becoming `direct`, a narrower
 prefix and lower caps are not widenings. The host and path rules are copied
 from the SDK so this package keeps no runtime import; a test keeps them equal.
 
+Since SDK 1.3.0 it validates Tier 1 cards and preference gates, and refuses
+unknown keys (the JSON Schema's `additionalProperties: false`).
+
+| Code | Rule |
+| --- | --- |
+| `manifest-unknown-key` | no key outside the schema at the top level, or in `author`, `engine`, a capability, a widget, `detailSheet` or a preference |
+| `metric-illegal` | `kind` decides `aggregate` and `renderer` (`METRIC_LEGALITY`); `state` and `events` have no source in v1 |
+| `metric-outside-scope` | `source` is `{ type: "capability", id: "health.hourly", metric }`, with `health.hourly` declared and `metric` in its `metrics` |
+| `metric-unit-invalid` | `unit` is on the list, or the pair `km`/`mi` or `m`/`ft` |
+| `metric-detail-invalid` | `detail` is `{ params? }`, needs `detailSheet`; params are plain JSON within the press limits |
+| `metric-invalid` | key pattern, unique among cards and widgets; label 1..24; description 1..120; icon; sizes; `goodDirection`; `precision` (`decimals` 0..3, `decimalsBelowOne` 0..3, a known `rounding`); no unknown card key |
+| `preference-gate-invalid` | `gates` is a non-empty list; each gate is exactly one of `{ metric }`, `{ widget }`, `{ card }`; no target twice |
+| `preference-gate-unknown` | a gated metric is in the declared `health.hourly` scope; a gated widget or card is declared |
+| `manifest-malformed` | (added) a repeated preference key; a `dependsOn` loop |
+| `engine-too-old` | `detail`, `precision`, a locale-dependent unit or `gates` need `engine.sdk` with a floor of 1.3.0 |
+
+The Tier 1 tables are copied from the SDK, like the host rules; a test keeps
+them equal to the SDK and to the JSON Schema.
+
 Extracted from the app's incubation copy. Entry points: `.`
 (`dist/index.js`) and the `cadence-ext-check` bin (`dist/cli.js`).
 `npm run ext:manifest` and `npm run ext:scan` run it over every

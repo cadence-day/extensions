@@ -118,6 +118,55 @@ provider and to add it to the broker and the engine. Open an issue naming the
 provider and the read-only scopes; a pull request that edits `OAUTH_PROVIDERS`
 alone is declined.
 
+### Tier 1 cards and preferences (SDK 1.3.0)
+
+These need `"engine": { "sdk": "^1.3.0" }` when you use `detail`,
+`precision`, a locale-dependent unit or `gates` (the checker says
+`engine-too-old` otherwise).
+
+- **A card is data.** A `timesliceMetrics` entry is a card the app draws,
+  with no component. `packages/check` checks every field:
+  - `key` is unique among cards and widgets (both become `ext.<id>.<key>`);
+  - `label` is at most 24 characters;
+  - `kind` decides `aggregate` and `renderer`:
+
+    | kind | aggregate | renderer |
+    | --- | --- | --- |
+    | `count`, `quantity`, `duration` | `sum`, `count` | `stat` |
+    | `level` | `latest`, `mean` | `stat` |
+    | `range` | `min`, `mean`, `max` | `stat-range` |
+
+  - `source` is `{ "type": "capability", "id": "health.hourly", "metric" }`,
+    and the metric must be in your declared `metrics`;
+  - `unit` is one of `steps`, `bpm`, `kcal`, `min`, `h`, `ms`, `km`, `mi`, `m`,
+    `ft`, `floors`, `%`, or none.
+- **A card can open your detail sheet.** `"detail": { "params": { "metric":
+  "steps" } }` opens `detailSheet` with those params on a tap, exactly like
+  `{ action: "openDetail", params }` from a widget. Params follow the press
+  rules. Without `detail`, a tap does nothing.
+- **Numbers.** `"precision": { "decimals": 1, "decimalsBelowOne": 2,
+  "rounding": "half-up" }` sets how a card writes its number (`2.0 km`,
+  `0.04 km`). Without it, a card shows whole numbers (`72`, never `72.4`).
+  Rounding is `half-up`, `half-even`, `floor`, `ceil` or `trunc`.
+- **Units by region.** `"unit": { "metric": "km", "imperial": "mi" }` (or
+  `m`/`ft`) draws miles where the device's measurement system is US or UK,
+  the same switch the engine uses to convert distance rows.
+- **Preferences say what they switch off.** `"gates": [{ "metric": "steps" }]`
+  leaves the metric out of every `health.hourly` query while the preference is
+  off, and hides the cards that read it; `{ "widget": "<key>" }` and
+  `{ "card": "<key>" }` hide one widget or card. A target must be declared.
+  A preference with `dependsOn` counts as off while its parent is off.
+- **Components can read preferences, never write them.** Widget and detail
+  props carry `preferences` (every declared key, its effective value). Read
+  it as `preferences?.key`: the type keeps it optional for older hosts.
+- **`lastDays` on the sheet ends on the sheet's day.** A `lastDays`
+  `detailWindow` covers the days up to the day the sheet was opened from,
+  still never past now. Count your days from `DetailContext.windowStartMs`.
+
+Test it with `createFakeHost(ext, { preferences, measurementSystem })`:
+`metricCards()`, `pressMetric(key, ctx)`, `formatMetric(key, value)` and
+`setPreference(key, value)` apply the same rules as the app.
+
 ## Pull requests
 
 1. Fork, branch from `main`, keep the change small (one extension or one topic).
