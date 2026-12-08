@@ -1,5 +1,5 @@
 import { clampDayOffset as sdkClampDayOffset, startOfLocalDay, type HealthMetric } from "@cadence-day/extensions-sdk";
-import { HOUR_MS, METRICS, METRIC_SPECS, hourRows, isMetric, type HourRow, type WorkoutView } from "./metrics.js";
+import { HOUR_MS, METRICS, dayAggregate, hourRows, isMetric, unitFor, type HourRow, type WorkoutView } from "./metrics.js";
 
 /**
  * The detail sheet's logic: seven local days of one metric, one of them in
@@ -46,7 +46,7 @@ export interface FocusDay extends DayValue {
 
 export interface HistoryData {
   metric: HealthMetric;
-  /** `km` or `mi` for distance (as the rows say), otherwise the metric's unit. */
+  /** The unit values are written with: the card's, `km` or `mi` for distance as the rows say. Empty when the card has none. */
   unit: string;
   /** Seven days, oldest first; the last is the fragment's day. */
   days: DayValue[];
@@ -66,7 +66,7 @@ function dayOf(rows: HourRow[], metric: HealthMetric, dayStartMs: number, dayEnd
   const own = rows.filter((r) => r.hourStartMs >= dayStartMs && r.hourStartMs < dayEndMs);
   if (own.length === 0) return { dayStartMs, value: null, min: null, max: null, rows: own };
   const values = own.map((r) => r.value);
-  const value = METRIC_SPECS[metric].day === "sum" ? values.reduce((a, b) => a + b, 0) : mean(values);
+  const value = dayAggregate(metric) === "sum" ? values.reduce((a, b) => a + b, 0) : mean(values);
   if (metric !== "heartRate") return { dayStartMs, value, min: null, max: null, rows: own };
   return {
     dayStartMs,
@@ -111,10 +111,9 @@ export function historyFor(raw: unknown, anchorMs: number, params: unknown): His
 
   const order = METRICS.filter((m) => m === metric || withData.includes(m));
   const at = order.indexOf(metric);
-  const unitRow = own.find((r) => r.unit);
   return {
     metric,
-    unit: unitRow ? unitRow.unit : METRIC_SPECS[metric].unit,
+    unit: unitFor(metric, own[0]?.unit) ?? "",
     days: days.map(({ dayStartMs, value, min, max }) => ({ dayStartMs, value, min, max })),
     dailyAverage: mean(days.flatMap((d) => (d.value === null ? [] : [d.value]))),
     focus: {

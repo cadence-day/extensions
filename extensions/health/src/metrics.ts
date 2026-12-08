@@ -1,4 +1,7 @@
-import type { HealthMetric, SdkFormat } from "@cadence-day/extensions-sdk";
+import {
+  pickUnit, roundMetric, type ExtensionManifest, type HealthMetric, type MetricUnit, type SdkFormat, type TimesliceMetricDefinition,
+} from "@cadence-day/extensions-sdk";
+import manifest from "../manifest.json";
 
 /**
  * Pure helpers for the Health extension: the 13 metrics, how a
@@ -24,44 +27,19 @@ export const METRICS = [
 ] as const satisfies readonly HealthMetric[];
 
 /**
- * How a metric's values are written:
- * - `bpm`: rounded, no unit, as today's grid shows heart rate ("72");
- * - `count`: rounded, no unit ("1234"; the engine's `format.number` groups digits);
- * - `kcal`, `ms`, `h`: rounded, with that unit;
- * - `duration`: minutes, through the engine's `format.duration`;
- * - `distance`: km, or mi where the engine says so, 1 decimal (2 below 1).
- */
-export type MetricStyle = "bpm" | "count" | "kcal" | "ms" | "h" | "duration" | "distance";
-
-/**
  * How a day is made of hours: `sum` adds them (steps, minutes, distance);
  * `mean` averages the hours that have a value (heart rate, resting heart rate,
- * HRV). Sums draw as `Bars`, means as a `Sparkline`.
+ * HRV). Sums draw as `Bars`, means as a `Sparkline`. It follows the card's
+ * `aggregate` (the manifest test checks it).
  */
 export type DayAggregate = "sum" | "mean";
 
-export interface MetricSpec {
-  style: MetricStyle;
-  day: DayAggregate;
-  /** The unit stored for the metric; distance rows may say `mi` instead. */
-  unit: string;
-}
+/** The manifest's Tier 1 card for each metric: its unit and precision are how every value is written. */
+export const CARDS: Readonly<Record<HealthMetric, TimesliceMetricDefinition>> = Object.fromEntries(
+  ((manifest as unknown as ExtensionManifest).timesliceMetrics ?? []).map((c) => [c.source.metric, c]),
+) as Record<HealthMetric, TimesliceMetricDefinition>;
 
-export const METRIC_SPECS: Readonly<Record<HealthMetric, MetricSpec>> = {
-  heartRate: { style: "bpm", day: "mean", unit: "bpm" },
-  steps: { style: "count", day: "sum", unit: "steps" },
-  activeEnergy: { style: "kcal", day: "sum", unit: "kcal" },
-  sleep: { style: "duration", day: "sum", unit: "min" },
-  workouts: { style: "duration", day: "sum", unit: "min" },
-  mindfulMinutes: { style: "duration", day: "sum", unit: "min" },
-  distanceWalkingRunning: { style: "distance", day: "sum", unit: "km" },
-  distanceCycling: { style: "distance", day: "sum", unit: "km" },
-  flightsClimbed: { style: "count", day: "sum", unit: "floors" },
-  exerciseMinutes: { style: "duration", day: "sum", unit: "min" },
-  standHours: { style: "h", day: "sum", unit: "h" },
-  restingHeartRate: { style: "bpm", day: "mean", unit: "bpm" },
-  heartRateVariability: { style: "ms", day: "mean", unit: "ms" },
-};
+export const dayAggregate = (metric: HealthMetric): DayAggregate => (CARDS[metric].aggregate === "sum" ? "sum" : "mean");
 
 export const isMetric = (v: unknown): v is HealthMetric => typeof v === "string" && (METRICS as readonly string[]).includes(v);
 
@@ -121,7 +99,7 @@ export function hourRows(raw: unknown): HourRow[] {
       value: row.value,
       min: finiteOrNull(row.min),
       max: finiteOrNull(row.max),
-      unit: typeof row.unit === "string" && row.unit !== "" ? row.unit : METRIC_SPECS[row.metric].unit,
+      unit: typeof row.unit === "string" ? row.unit : "",
       ...(workouts ? { workouts } : {}),
     });
   }
@@ -142,35 +120,33 @@ export function readHour(raw: unknown, metric: HealthMetric, fragmentStartMs: nu
   );
 }
 
-/** The distance unit a row or workout carries: `mi` only when the engine converted it. */
-export const distanceUnit = (unit: string | undefined): "km" | "mi" => (unit === "mi" ? "mi" : "km");
-
-/** A distance, 1 decimal, 2 below 1 ("0.04 km", "2.5 km", "12.4 mi"). */
-export function formatDistance(value: number, unit: string, format: SdkFormat): string {
-  return format.number(value, { unit: distanceUnit(unit), digits: Math.abs(value) < 1 ? 2 : 1 });
-}
-
-/** A metric's value as the card and the detail sheet write it. `unit` is the row's (it matters for distance). */
-export function formatMetric(metric: HealthMetric, value: number, format: SdkFormat, unit?: string): string {
-  const style = METRIC_SPECS[metric].style;
-  switch (style) {
-    case "bpm":
-    case "count":
-      return format.number(Math.round(value));
-    case "kcal":
-    case "ms":
-    case "h":
-      return format.number(Math.round(value), { unit: style });
-    case "duration":
-      return format.duration(Math.round(value) * 60_000);
-    case "distance":
-      return formatDistance(value, unit ?? METRIC_SPECS[metric].unit, format);
-  }
+/**
+ * The unit a value is written with: the card's, except where the card's unit
+ * depends on the measurement system (distance), where the row's own `km` or
+ * `mi` decides, since the engine converted the number by the same switch.
+ */
+export function unitFor(metric: HealthMetric, rowUnit?: string): MetricUnit | undefined {
+  const unit = CARDS[metric].unit;
+  if (unit !== undefined && typeof unit === "object") return rowUnit === unit.imperial ? unit.imperial : unit.metric;
+  return pickUnit(unit, "metric");
 }
 
 /**
- * The params a health card opens the detail sheet with: the card's metric.
- * The engine passes them when a Tier 1 card of this extension is tapped
- * (see the README: an engine behaviour, not a manifest field).
+ * A metric's value written exactly as its Tier 1 card writes it (SDK
+ * `roundMetric` with the card's `precision`, then the engine's
+ * `format.number` with the card's unit): "72 bpm", "1234 steps", "45 min",
+ * "2.5 km", "0.04 km". The detail sheet uses it for days, averages and hours.
  */
+export function formatMetric(metric: HealthMetric, value: number, format: SdkFormat, rowUnit?: string): string {
+  const r = roundMetric(value, CARDS[metric].precision);
+  if (!r) return "";
+  const unit = unitFor(metric, rowUnit);
+  return format.number(r.value, { digits: r.digits, ...(unit ? { unit } : {}) });
+}
+
+/** A workout's distance, written like the distance cards ("6.2 km", "10.0 mi"). */
+export const formatDistance = (value: number, unit: "km" | "mi", format: SdkFormat): string =>
+  formatMetric("distanceWalkingRunning", value, format, unit);
+
+/** The params a health card opens the detail sheet with (its manifest `detail.params`): the card's metric. */
 export const detailParamsFor = (metric: HealthMetric): { metric: HealthMetric } => ({ metric });

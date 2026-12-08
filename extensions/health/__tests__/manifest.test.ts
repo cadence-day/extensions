@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { checkPackageJson, scanSources, validateManifest } from "@cadence-day/extensions-check";
 import { SDK_VERSION, type HealthMetric } from "@cadence-day/extensions-sdk";
-import health, { METRICS, METRIC_SPECS } from "../src/index";
+import health, { CARDS, METRICS, dayAggregate } from "../src/index";
 import en from "../locales/en.json";
 import manifest from "../manifest.json";
 import pkg from "../package.json";
@@ -17,15 +17,6 @@ const CATALOGUE: HealthMetric[] = [
   "heartRate", "steps", "activeEnergy", "sleep", "workouts", "mindfulMinutes", "distanceWalkingRunning",
   "distanceCycling", "flightsClimbed", "exerciseMinutes", "standHours", "restingHeartRate", "heartRateVariability",
 ];
-
-/** PRD timeslice-sheet-widgets §6: kind decides the legal aggregates and renderers. */
-const LEGAL: Record<string, { aggregates: string[]; renderers: string[] }> = {
-  count: { aggregates: ["sum", "count"], renderers: ["stat"] },
-  quantity: { aggregates: ["sum", "count"], renderers: ["stat"] },
-  duration: { aggregates: ["sum", "count"], renderers: ["stat"] },
-  level: { aggregates: ["latest", "mean"], renderers: ["stat"] },
-  range: { aggregates: ["min", "mean", "max"], renderers: ["stat-range"] },
-};
 
 describe("health manifest and package", () => {
   it("passes cadence-ext-check: manifest, source scan and dependencies", () => {
@@ -45,7 +36,7 @@ describe("health manifest and package", () => {
     expect(cap!.reason.length).toBeLessThanOrEqual(120);
     expect(manifest.flag).toBe("healthKit");
     expect(manifest.platforms).toEqual(["ios"]);
-    expect(manifest.engine.sdk).toBe("^1.1.0");
+    expect(manifest.engine.sdk).toBe("^1.3.0");
   });
 
   it("declares today's storage: device-only, outside backup, kept until deleted, deletable and exportable", () => {
@@ -64,35 +55,45 @@ describe("health manifest and package", () => {
     ]);
   });
 
-  it("has one toggle per metric, keyed by the metric, on by default, labelled in en", () => {
+  it("has one toggle per metric, gating that metric, on by default, labelled in en", () => {
     expect(manifest.preferences.map((p) => p.key)).toEqual(CATALOGUE);
     for (const p of manifest.preferences) {
-      expect(p).toEqual({ key: p.key, type: "boolean", default: true, labelKey: `preference.${p.key}` });
+      expect(p).toEqual({ key: p.key, type: "boolean", default: true, labelKey: `preference.${p.key}`, gates: [{ metric: p.key }] });
       expect(en[p.labelKey as keyof typeof en]).toBe(en[`metrics.${p.key}.title` as keyof typeof en]);
       expect(p).not.toHaveProperty("dependsOn");
     }
   });
 
-  it("has one Tier 1 card per metric, no component, keyed by its metric and its toggle", () => {
+  it("has one Tier 1 card per metric, no component, each opening the sheet on its metric", () => {
+    // Kind, aggregate and renderer legality, the unit list, label length and
+    // source.metric inside the scope are the checker's (validateManifest, above).
     expect(manifest.widgets).toEqual([]);
     expect(health.widgets).toEqual([]);
     expect(manifest.timesliceMetrics.map((m) => m.key)).toEqual(CATALOGUE);
     for (const m of manifest.timesliceMetrics) {
       expect(m.source).toEqual({ type: "capability", id: "health.hourly", metric: m.key });
+      expect(m.detail).toEqual({ params: { metric: m.key } });
       expect(m.sizes).toEqual(["square"]);
-      expect(m.label.length).toBeLessThanOrEqual(24);
       expect(m.label).toBe(en[`metrics.${m.key}.title` as keyof typeof en]);
       expect(m.description).toBe(en[`metrics.${m.key}.description` as keyof typeof en]);
-      const legal = LEGAL[m.kind];
-      expect(legal, `${m.key}: kind ${m.kind}`).toBeDefined();
-      expect(legal!.aggregates).toContain(m.aggregate);
-      expect(legal!.renderers).toContain(m.renderer);
-      expect(m.unit).toBe(METRIC_SPECS[m.key as HealthMetric].unit);
-      // A day of a metric is made the same way as the card: totals sum, levels average.
-      expect(METRIC_SPECS[m.key as HealthMetric].day).toBe(m.aggregate === "sum" ? "sum" : "mean");
+      expect(CARDS[m.key as HealthMetric]).toEqual(m);
+      // A day of a metric is made the way the card aggregates: totals sum, levels average.
+      expect(dayAggregate(m.key as HealthMetric)).toBe(m.aggregate === "sum" ? "sum" : "mean");
     }
-    const heartRate = manifest.timesliceMetrics.find((m) => m.key === "heartRate");
-    expect(heartRate).toMatchObject({ kind: "range", renderer: "stat-range", unit: "bpm" });
+    expect(manifest.timesliceMetrics.find((m) => m.key === "heartRate")).toMatchObject({ kind: "range", renderer: "stat-range", unit: "bpm" });
+  });
+
+  it("writes units on every card, distance by measurement system with decimals, everything else whole", () => {
+    const units = Object.fromEntries(manifest.timesliceMetrics.map((m) => [m.key, m.unit]));
+    expect(units).toEqual({
+      heartRate: "bpm", steps: "steps", activeEnergy: "kcal", sleep: "min", workouts: "min", mindfulMinutes: "min",
+      distanceWalkingRunning: { metric: "km", imperial: "mi" }, distanceCycling: { metric: "km", imperial: "mi" },
+      flightsClimbed: "floors", exerciseMinutes: "min", standHours: "h", restingHeartRate: "bpm", heartRateVariability: "ms",
+    });
+    for (const m of manifest.timesliceMetrics) {
+      if (m.key.startsWith("distance")) expect(m.precision).toEqual({ decimals: 1, decimalsBelowOne: 2 });
+      else expect(m).not.toHaveProperty("precision");
+    }
   });
 
   it("carries locales/en.json as locales.en, and the package version as its own", () => {

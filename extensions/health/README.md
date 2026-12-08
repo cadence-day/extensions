@@ -10,30 +10,33 @@ it ships is the detail sheet, built from SDK primitives.
 
 | Surface | Key | What |
 | --- | --- | --- |
-| Tier 1 cards (square, no component) | one per metric, `ext.health.<metric>` | The fragment's hour for that metric, drawn by the app's `stat` family (heart rate: `stat-range`, average with low and high). No card when the hour has no value (absence is silent). Each card has its own toggle. |
+| Tier 1 cards (square, no component) | one per metric, `ext.health.<metric>` | The fragment's hour for that metric, drawn by the app's `stat` family (heart rate: `stat-range`, average with low and high), with the card's unit and `precision`. No card when the hour has no value (absence is silent). A tap opens the detail sheet on that metric (`detail: { params: { metric } }`). Each card has its own toggle, which `gates` the metric. |
 | Detail sheet | `history` | Seven local days of one metric, ending on the fragment's day: `Bars` for totals, a `Sparkline` for averages, and a daily average. One day is in focus, with its hours and, for workouts, each workout's type, minutes, distance and kcal. "Previous metric" and "Next metric" step through the metrics that have data; "Previous day" and "Next day" step the focus within the seven days. Every step is a `setParams` press, disabled at the clamp. |
 
 The 13 metrics, in the order the sheet steps through them:
 
 | Metric | Card | Unit | A day is |
 | --- | --- | --- | --- |
-| `heartRate` | range, mean | bpm (shown without unit, like today's grid) | average of the hours, with low and high |
-| `steps` | count, sum | steps (shown without unit) | total |
+| `heartRate` | range, mean | bpm | average of the hours, with low and high |
+| `steps` | count, sum | steps | total |
 | `activeEnergy` | quantity, sum | kcal | total |
 | `sleep` | duration, sum | min | total minutes asleep in the day's hours |
 | `workouts` | duration, sum | min | total, with each workout that started that day |
 | `mindfulMinutes` | duration, sum | min | total |
-| `distanceWalkingRunning` | quantity, sum | km, or mi where the app reads miles | total |
+| `distanceWalkingRunning` | quantity, sum | km, or mi in a US or UK measurement system | total |
 | `distanceCycling` | quantity, sum | km, or mi | total |
-| `flightsClimbed` | count, sum | floors (shown without unit) | total |
+| `flightsClimbed` | count, sum | floors | total |
 | `exerciseMinutes` | duration, sum | min | total |
 | `standHours` | count, sum | h | total |
-| `restingHeartRate` | level, mean | bpm (shown without unit) | average |
+| `restingHeartRate` | level, mean | bpm | average |
 | `heartRateVariability` | level, mean | ms | average |
 
-Numbers, durations and dates go through the engine's `format`, so the app
-decides digit grouping and how a duration reads. Distance has one decimal,
-two below one; workout types are named from Health's activity-type number
+Every card shows its unit. Distance has `precision` `{ decimals: 1,
+decimalsBelowOne: 2 }` ("2.5 km", "0.04 km"); every other card is a whole
+number. The detail sheet writes its values the same way (`formatMetric`:
+SDK `roundMetric` with the card's precision, then the engine's
+`format.number` with the card's unit), so a card and its sheet agree.
+Workout types are named from Health's activity-type number
 (`locales/en.json`, "Workout" when unknown).
 
 Sample mode (the gallery preview) draws a synthetic week from
@@ -47,26 +50,31 @@ generates the cards' own samples from `kind` and `unit`.
 ```
 
 One request, behind the app's `healthKit` flag, iOS only, built against SDK
-`^1.1.0`. Cards read the fragment (`window`); the detail sheet reads the last
-seven days (`detailWindow`). The data stays where it is today: hourly
+`^1.3.0`. Cards read the fragment (`window`); the detail sheet reads the
+seven days ending on the fragment's day (`detailWindow`, which SDK 1.3.0
+anchors on the detail day, still cut at now). The data stays where it is today: hourly
 aggregates in the app's device-only store, outside backup, until you delete
 them, deletable and exportable from the extension's settings. No raw sample,
 route, source or sleep stage reaches the extension, and it has no
 `storage.kv`, no network and no native access.
 
-## What the engine does for it
+## Manifest fields it uses (SDK 1.3.0)
 
-These are app behaviours this package relies on; the SDK has no field for
-them yet (see the PR that added this package):
+- **`timesliceMetrics[].detail`**: each card opens `history` with
+  `{ metric }` (`detailParamsFor`).
+- **`preferences[].gates`**: each toggle is `[{ metric: "<metric>" }]`, so
+  while it is off the engine hides the card and leaves the metric out of
+  every `health.hourly` query, and the sheet steps past it.
+- **`unit` as `{ metric: "km", imperial: "mi" }` and `precision`** on the
+  two distance cards.
+- **Typed, checked `timesliceMetrics`**: `cadence-ext-check` validates kind,
+  aggregate, renderer, units, labels and sources.
 
-- **A card opens the sheet on its metric.** A tap on a health card opens
-  `history` with `detailParamsFor(metric)`, that is `{ metric }`.
-- **A toggle hides its metric.** Each preference has the key of the metric
-  and card it controls; while it is off, the card is absent and the metric is
-  left out of `health.hourly`, so the sheet steps past it.
-- **A card reads its row.** `health.hourly` returns a list of rows;
-  `readHour(rows, metric, fragmentStartMs)` is the projection a Tier 1 card
-  needs, and `formatMetric` writes it the way the sheet does.
+Still app-side (S2-app, cadence-app#2374, and E2's app side): the Tier 1
+adapter must read a card's row out of `health.hourly`'s row list (`readHour`
+is the projection it needs), use `metrics.<key>.title` under `ext.health.`
+for titles, and migrate stored layouts from `timeslice.health.<metric>` to
+`ext.health.<metric>`.
 
 ## Layout
 

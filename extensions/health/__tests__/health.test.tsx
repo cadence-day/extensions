@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 import type { ReactElement } from "react";
-import {
-  startOfLocalDay, type CapabilityRequest, type CapabilityScope, type ExtensionDefinition, type HealthMetric, type WidgetState,
-} from "@cadence-day/extensions-sdk";
-import { createFakeHost, fakeFormat, type FakeHealthRow } from "@cadence-day/extensions-testing";
+import { startOfLocalDay, type HealthMetric, type WidgetState } from "@cadence-day/extensions-sdk";
+import { createFakeHost, fakeFormat, type FakeHealthRow, type FakeHostOptions } from "@cadence-day/extensions-testing";
 import health, {
   METRICS, MIN_DAY_OFFSET, detailParamsFor, formatMetric, historyFor, normalizeParams, readHour, stepDay, stepMetric,
   type HistoryData,
@@ -44,38 +42,33 @@ const HOUR_ROWS: FakeHealthRow[] = [
   at("heartRateVariability", 0, 9, 41.2, { unit: "ms" }),
 ];
 
-/** What each card writes for HOUR_ROWS, through the fake host's `format` (the app's groups digits and localises). */
+/**
+ * What each card writes for HOUR_ROWS (SDK `roundMetric` with the card's
+ * precision, then `format.number` with its unit; the fake host's `format`,
+ * the app's groups digits and localises). Units stay on every card,
+ * heart rate, steps and floors included (orchestrator decision, 2026-12-08).
+ */
 const CARD_TEXT: Record<HealthMetric, string> = {
-  heartRate: "72", // today's grid: the rounded mean, no unit
-  steps: "1234", // today's grid: the step count (toLocaleString in the app)
+  heartRate: "72 bpm",
+  steps: "1234 steps",
   activeEnergy: "121 kcal",
   sleep: "45 min",
   workouts: "40 min",
   mindfulMinutes: "10 min",
   distanceWalkingRunning: "2.5 km",
   distanceCycling: "12.3 km",
-  flightsClimbed: "3",
+  flightsClimbed: "3 floors",
   exerciseMinutes: "12 min",
   standHours: "1 h",
-  restingHeartRate: "55",
+  restingHeartRate: "55 bpm",
   heartRateVariability: "41 ms",
 };
 
-/** The engine applying the per-metric toggles: a metric switched off is not in the grant. */
-function withToggles(off: HealthMetric[]): ExtensionDefinition {
-  const caps = health.manifest.capabilities.map((c): CapabilityRequest => {
-    if (c.id !== "health.hourly") return c;
-    const scope = c.scope as CapabilityScope["health.hourly"];
-    return { ...c, scope: { ...scope, metrics: scope.metrics.filter((m) => !off.includes(m)) } };
-  });
-  return { ...health, manifest: { ...health.manifest, capabilities: caps } };
-}
-
-const hourOf = (rows: FakeHealthRow[], def: ExtensionDefinition = health) =>
-  createFakeHost(def, { now: NOW, sources: { healthHours: rows } }).resolve([{ capability: "health.hourly" }], {
-    surface: "widget",
-    anchor: { startMs: START, endMs: END },
-  })["health.hourly"];
+type Opts = Pick<FakeHostOptions, "preferences" | "measurementSystem">;
+const hostFor = (rows: FakeHealthRow[], o: Opts = {}) => createFakeHost(health, { now: NOW, sources: { healthHours: rows }, ...o });
+/** What a card's query returns: `health.hourly` on the fragment, with the host's preference gates applied. */
+const hourOf = (rows: FakeHealthRow[], o: Opts = {}) =>
+  hostFor(rows, o).resolve([{ capability: "health.hourly" }], { surface: "widget", anchor: { startMs: START, endMs: END } })["health.hourly"];
 
 type Node = ReactTestRendererJSON;
 const render = async (el: ReactElement | null): Promise<Node | null> => {
@@ -98,10 +91,16 @@ const button = async (d: { element(): ReactElement }, label: string) =>
   all(await render(d.element()), "sdk-Button").find((b) => b.props.label === label)!.props as { onPress: unknown; disabled?: boolean };
 
 describe("Tier 1 cards: one per metric, the fragment's hour only", () => {
-  it.each(METRICS)("%s reads its own row and writes it like today's grid", (metric) => {
+  it("shows all 13 cards while every toggle is on", () => {
+    expect(hostFor(HOUR_ROWS).metricCards()).toEqual([...METRICS]);
+  });
+
+  it.each(METRICS)("%s reads its own row and writes it as its card does", (metric) => {
     const row = readHour(hourOf(HOUR_ROWS), metric, START);
     expect(row).not.toBeNull();
     expect(row!.metric).toBe(metric);
+    expect(hostFor(HOUR_ROWS).formatMetric(metric, row!.value)).toBe(CARD_TEXT[metric]);
+    // The detail sheet writes values the same way.
     expect(formatMetric(metric, row!.value, fakeFormat, row!.unit)).toBe(CARD_TEXT[metric]);
   });
 
@@ -115,7 +114,10 @@ describe("Tier 1 cards: one per metric, the fragment's hour only", () => {
     expect(workoutDetail(row.workouts![0]!, fakeFormat)).toBe("40 min · 6.2 km · 380 kcal");
   });
 
-  it("distance reads in miles when the engine converted it, and keeps two decimals below one", () => {
+  it("distance reads in miles where the measurement system says so, and keeps two decimals below one", () => {
+    expect(hostFor([], { measurementSystem: "us" }).formatMetric("distanceWalkingRunning", 1.53)).toBe("1.5 mi");
+    expect(hostFor([], { measurementSystem: "uk" }).formatMetric("distanceCycling", 0.043)).toBe("0.04 mi");
+    expect(hostFor([]).formatMetric("distanceCycling", 2)).toBe("2.0 km");
     const mi = [at("distanceWalkingRunning", 0, 9, 1.53, { unit: "mi" }), at("workouts", 0, 9, 30, { unit: "min", detail: JSON.stringify({ items: [{ type: "13", minutes: 30, mi: 10 }] }) })];
     const rows = hourOf(mi);
     const d = readHour(rows, "distanceWalkingRunning", START)!;
@@ -134,17 +136,37 @@ describe("Tier 1 cards: one per metric, the fragment's hour only", () => {
     expect(readHour(asCapabilityRows(other), "steps", START)).toBeNull();
   });
 
-  it("a metric switched off is absent, the others stay", () => {
-    const rows = hourOf(HOUR_ROWS, withToggles(["steps", "heartRate"]));
+  it("a metric switched off loses its card and its data, the others stay", () => {
+    const o = { preferences: { steps: false, heartRate: false } };
+    expect(hostFor(HOUR_ROWS, o).metricCards()).toEqual(METRICS.filter((m) => m !== "steps" && m !== "heartRate"));
+    const rows = hourOf(HOUR_ROWS, o);
     expect(readHour(rows, "steps", START)).toBeNull();
     expect(readHour(rows, "heartRate", START)).toBeNull();
     expect(readHour(rows, "activeEnergy", START)?.value).toBe(120.6);
-    // Every toggle maps to exactly the metric of the same key.
-    for (const m of METRICS) expect(readHour(hourOf(HOUR_ROWS, withToggles([m])), m, START)).toBeNull();
+    expect(hostFor(HOUR_ROWS, o).pressMetric("steps", ctx).outcome).toEqual({ kind: "ignored" });
+    // Every toggle gates exactly the metric and card of the same key.
+    for (const m of METRICS) {
+      const h = hostFor(HOUR_ROWS, { preferences: { [m]: false } });
+      expect(h.metricCards()).toEqual(METRICS.filter((x) => x !== m));
+      expect(readHour(hourOf(HOUR_ROWS, { preferences: { [m]: false } }), m, START)).toBeNull();
+    }
   });
 
-  it("opens the detail sheet on its own metric", () => {
-    for (const m of METRICS) expect(detailParamsFor(m)).toEqual({ metric: m });
+  it("a toggle switched back on brings the card back", () => {
+    const h = hostFor(HOUR_ROWS, { preferences: { sleep: false } });
+    expect(h.metricCards()).not.toContain("sleep");
+    h.setPreference("sleep", true);
+    expect(h.metricCards()).toContain("sleep");
+    expect(h.preferences.sleep).toBe(true);
+  });
+
+  it.each(METRICS)("a tap on the %s card opens the detail sheet on its metric", (metric) => {
+    const { outcome, detail } = hostFor(WEEK).pressMetric(metric, ctx);
+    expect(outcome).toEqual({ kind: "openDetail", params: detailParamsFor(metric) });
+    expect(detail!.params).toEqual({ metric });
+    expect(detail!.context).toMatchObject({ timesliceId: "t1", windowStartMs: START });
+    if (detail!.state.status === "ready") expect(ready(detail!.state).metric).toBe(metric);
+    expect(hostFor(WEEK).pressMetric(metric, ctx, "sample").outcome).toEqual({ kind: "ignored" });
   });
 
   it("ignores malformed rows rather than drawing a wrong number", () => {
@@ -165,12 +187,14 @@ const WEEK: FakeHealthRow[] = [
   at("workouts", -1, 18, 25, { unit: "min", detail: JSON.stringify({ items: [{ type: "999", minutes: 25 }] }) }),
   at("heartRateVariability", -3, 6, 42, { unit: "ms" }),
 ];
-const host = (rows: FakeHealthRow[] = WEEK, def: ExtensionDefinition = health) => createFakeHost(def, { now: NOW, sources: { healthHours: rows } });
-const open = (params?: unknown, rows?: FakeHealthRow[], def?: ExtensionDefinition) => host(rows, def).openDetail({ context: ctx, params });
+const host = (rows: FakeHealthRow[] = WEEK, o: Opts = {}) => hostFor(rows, o);
+/** The sheet as a card tap opens it (`pressMetric`), or with any params a `setParams` could set. */
+const open = (params?: unknown, rows?: FakeHealthRow[], o?: Opts) => host(rows, o).openDetail({ context: ctx, params });
+const tap = (metric: HealthMetric, rows?: FakeHealthRow[], o?: Opts) => host(rows, o).pressMetric(metric, ctx).detail!;
 
 describe("history detail sheet", () => {
   it("shows the card's metric over the seven days ending on the fragment's day", async () => {
-    const d = open(detailParamsFor("steps"));
+    const d = tap("steps");
     expect(d.queries).toEqual([{ capability: "health.hourly" }]);
     const data = ready(d.state);
     expect(data.metric).toBe("steps");
@@ -183,8 +207,8 @@ describe("history detail sheet", () => {
     expect(bars[1]![8]).toBe(1000);
     expect(bars[1]![12]).toBe(500);
     expect(all(tree, "sdk-Stat").map((s) => s.props)).toEqual([
-      { label: "Daily average", value: "1497" },
-      { label: fakeFormat.date(startOfLocalDay(START)), value: "1500" },
+      { label: "Daily average", value: "1497 steps" },
+      { label: fakeFormat.date(startOfLocalDay(START)), value: "1500 steps" },
     ]);
     expect(texts(tree)).toContain("Steps");
   });
@@ -200,15 +224,15 @@ describe("history detail sheet", () => {
   });
 
   it("draws heart rate as a sparkline with the day's low, average and high", async () => {
-    const d = open(detailParamsFor("heartRate"));
+    const d = tap("heartRate");
     const data = ready(d.state);
     expect(data.focus).toMatchObject({ value: 75, min: 55, max: 110 });
     expect(data.days.map((x) => x.value)).toEqual([null, null, null, null, null, 64, 75]);
     const tree = await render(d.element());
     expect(all(tree, "sdk-Bars")).toEqual([]);
     expect(all(tree, "sdk-Sparkline").map((s) => s.props.values)).toEqual([[64, 75], [70, 80]]);
-    expect(all(tree, "sdk-StatRange")[0]!.props).toMatchObject({ min: "55", mean: "75", max: "110" });
-    expect(all(tree, "sdk-Stat")[0]!.props).toEqual({ label: "Daily average", value: "70" });
+    expect(all(tree, "sdk-StatRange")[0]!.props).toMatchObject({ min: "55 bpm", mean: "75 bpm", max: "110 bpm" });
+    expect(all(tree, "sdk-Stat")[0]!.props).toEqual({ label: "Daily average", value: "70 bpm" });
   });
 
   it("lists the day's workouts with distance, naming unknown types 'Workout'", async () => {
@@ -227,16 +251,27 @@ describe("history detail sheet", () => {
     expect(texts(tree)).toContain("No data on this day");
     expect(all(tree, "sdk-StatRange")).toEqual([]);
     // Nothing came back: the engine's own quiet state, select is not called.
-    expect(open(detailParamsFor("steps"), []).state).toEqual({ status: "empty", reason: "no-data" });
+    expect(tap("steps", []).state).toEqual({ status: "empty", reason: "no-data" });
     // A capability result with no usable row: the extension's reason.
     expect(health.detailSheet!.select({ "health.hourly": [] }, open(undefined).context, undefined)).toEqual({ status: "empty", reason: "ext.health.empty.noData" });
     expect(await render(open(undefined, []).element())).toMatchObject({ type: "sdk-Empty", props: { reasonKey: "no-data" } });
   });
 
   it("never shows a row from before the seven days or after now", () => {
-    const data = ready(open(detailParamsFor("steps")).state);
+    const data = ready(tap("steps").state);
     expect(data.days.every((x) => x.value! < 2000)).toBe(true);
     expect(data.focus.hours[16]).toBeNull();
+  });
+
+  it("opened from a fragment three days ago, shows the seven days ending on that day", () => {
+    const old = { ...ctx, startMs: START - 3 * 24 * HOUR, endMs: END - 3 * 24 * HOUR };
+    const rows = [at("steps", -9, 12, 900), at("steps", -3, 9, 300), at("steps", -2, 9, 77_777), at("steps", -10, 12, 66_666)];
+    const d = host(rows).pressMetric("steps", old).detail!;
+    const data = ready(d.state);
+    expect(data.days.map((x) => x.dayStartMs)).toEqual([-9, -8, -7, -6, -5, -4, -3].map((o) => startOfLocalDay(START, o)));
+    expect(data.days.map((x) => x.value)).toEqual([900, null, null, null, null, null, 300]);
+    // Days after the fragment's day and before the seven are not in the window at all.
+    expect(data.dailyAverage).toBe(600);
   });
 
   it("opens on the first metric with data when the params name none", () => {
@@ -265,16 +300,17 @@ describe("history detail sheet", () => {
   });
 
   it("skips a metric that is switched off", () => {
-    const d = open({ metric: "heartRate", dayOffset: 0 }, WEEK, withToggles(["steps"]));
+    const d = tap("heartRate", WEEK, { preferences: { steps: false } });
     expect(ready(d.state).nextMetric).toBe("workouts");
-    // Opened on a metric that is off: it shows no data, and the others are still reachable.
-    const off = ready(open(detailParamsFor("steps"), WEEK, withToggles(["steps"])).state);
+    expect(d.queries).toEqual([{ capability: "health.hourly" }]);
+    // Opened on a metric that is off (params a setParams could carry): no data, the others still reachable.
+    const off = ready(open(detailParamsFor("steps"), WEEK, { preferences: { steps: false } }).state);
     expect(off.days.every((x) => x.value === null)).toBe(true);
     expect([off.previousMetric, off.nextMetric]).toEqual(["heartRate", "workouts"]);
   });
 
   it("steps back one day at a time to six days before the fragment's day, then stops", async () => {
-    const d = open(detailParamsFor("steps"));
+    const d = tap("steps");
     expect((await button(d, "Next day")).disabled).toBe(true);
     for (let i = 1; i <= 6; i++) {
       const prev = await button(d, "Previous day");
@@ -307,7 +343,7 @@ describe("history detail sheet", () => {
 
   it("reads distance in the unit the rows carry", () => {
     const rows = [at("distanceWalkingRunning", 0, 9, 1.2, { unit: "mi" }), at("distanceWalkingRunning", 0, 10, 0.3, { unit: "mi" })];
-    const data = ready(open(detailParamsFor("distanceWalkingRunning"), rows).state);
+    const data = ready(tap("distanceWalkingRunning", rows).state);
     expect(data.unit).toBe("mi");
     expect(formatMetric(data.metric, data.focus.value!, fakeFormat, data.unit)).toBe("1.5 mi");
   });

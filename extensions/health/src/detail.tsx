@@ -12,21 +12,21 @@ import type { ExtensionDetailProps, ExtensionDetailSheet, SdkFormat, SdkTranslat
 import { historyFor, stepDay, stepMetric, type DayValue, type HistoryData, type HistoryParams } from "./history.js";
 import { historyFixtures } from "./fixtures.js";
 import { metricTitle, reasonKey, workoutName } from "./i18n.js";
-import { METRIC_SPECS, formatDistance, formatMetric, type WorkoutView } from "./metrics.js";
+import { dayAggregate, formatDistance, formatMetric, type WorkoutView } from "./metrics.js";
 
 const value = (d: HistoryData, v: number, format: SdkFormat) => formatMetric(d.metric, v, format, d.unit);
 
-/** One workout's line: minutes, then distance and kcal when Health had them. */
+/** One workout's line, written like the cards: minutes, then distance and kcal when Health had them. */
 export function workoutDetail(w: WorkoutView, format: SdkFormat): string {
-  const parts = [format.duration(Math.round(w.minutes) * 60_000)];
+  const parts = [formatMetric("workouts", w.minutes, format)];
   if (w.km !== undefined) parts.push(formatDistance(w.km, "km", format));
   else if (w.mi !== undefined) parts.push(formatDistance(w.mi, "mi", format));
-  if (w.kcal !== undefined) parts.push(format.number(Math.round(w.kcal), { unit: "kcal" }));
+  if (w.kcal !== undefined) parts.push(formatMetric("activeEnergy", w.kcal, format));
   return parts.join(" · ");
 }
 
 function Chart({ ui, d, values }: { ui: ExtensionDetailProps<HistoryData>["ui"]; d: HistoryData; values: (number | null)[] }) {
-  return METRIC_SPECS[d.metric].day === "sum" ? (
+  return dayAggregate(d.metric) === "sum" ? (
     <ui.Bars values={values.map((v) => v ?? 0)} color="accent" />
   ) : (
     <ui.Sparkline values={values.filter((v): v is number => v !== null)} color="accent" />

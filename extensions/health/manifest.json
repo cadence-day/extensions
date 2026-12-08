@@ -11,7 +11,7 @@
     "url": "https://github.com/cadence-day/extensions/tree/main/extensions/health"
   },
   "engine": {
-    "sdk": "^1.1.0"
+    "sdk": "^1.3.0"
   },
   "platforms": [
     "ios"
@@ -52,79 +52,144 @@
       "key": "heartRate",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.heartRate"
+      "labelKey": "preference.heartRate",
+      "gates": [
+        {
+          "metric": "heartRate"
+        }
+      ]
     },
     {
       "key": "steps",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.steps"
+      "labelKey": "preference.steps",
+      "gates": [
+        {
+          "metric": "steps"
+        }
+      ]
     },
     {
       "key": "activeEnergy",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.activeEnergy"
+      "labelKey": "preference.activeEnergy",
+      "gates": [
+        {
+          "metric": "activeEnergy"
+        }
+      ]
     },
     {
       "key": "sleep",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.sleep"
+      "labelKey": "preference.sleep",
+      "gates": [
+        {
+          "metric": "sleep"
+        }
+      ]
     },
     {
       "key": "workouts",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.workouts"
+      "labelKey": "preference.workouts",
+      "gates": [
+        {
+          "metric": "workouts"
+        }
+      ]
     },
     {
       "key": "mindfulMinutes",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.mindfulMinutes"
+      "labelKey": "preference.mindfulMinutes",
+      "gates": [
+        {
+          "metric": "mindfulMinutes"
+        }
+      ]
     },
     {
       "key": "distanceWalkingRunning",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.distanceWalkingRunning"
+      "labelKey": "preference.distanceWalkingRunning",
+      "gates": [
+        {
+          "metric": "distanceWalkingRunning"
+        }
+      ]
     },
     {
       "key": "distanceCycling",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.distanceCycling"
+      "labelKey": "preference.distanceCycling",
+      "gates": [
+        {
+          "metric": "distanceCycling"
+        }
+      ]
     },
     {
       "key": "flightsClimbed",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.flightsClimbed"
+      "labelKey": "preference.flightsClimbed",
+      "gates": [
+        {
+          "metric": "flightsClimbed"
+        }
+      ]
     },
     {
       "key": "exerciseMinutes",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.exerciseMinutes"
+      "labelKey": "preference.exerciseMinutes",
+      "gates": [
+        {
+          "metric": "exerciseMinutes"
+        }
+      ]
     },
     {
       "key": "standHours",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.standHours"
+      "labelKey": "preference.standHours",
+      "gates": [
+        {
+          "metric": "standHours"
+        }
+      ]
     },
     {
       "key": "restingHeartRate",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.restingHeartRate"
+      "labelKey": "preference.restingHeartRate",
+      "gates": [
+        {
+          "metric": "restingHeartRate"
+        }
+      ]
     },
     {
       "key": "heartRateVariability",
       "type": "boolean",
       "default": true,
-      "labelKey": "preference.heartRateVariability"
+      "labelKey": "preference.heartRateVariability",
+      "gates": [
+        {
+          "metric": "heartRateVariability"
+        }
+      ]
     }
   ],
   "widgets": [],
@@ -149,7 +214,12 @@
         "square"
       ],
       "icon": "heartbeat",
-      "goodDirection": "neutral"
+      "goodDirection": "neutral",
+      "detail": {
+        "params": {
+          "metric": "heartRate"
+        }
+      }
     },
     {
       "key": "steps",
@@ -168,7 +238,12 @@
         "square"
       ],
       "icon": "footprints",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "steps"
+        }
+      }
     },
     {
       "key": "activeEnergy",
@@ -187,7 +262,12 @@
         "square"
       ],
       "icon": "flame",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "activeEnergy"
+        }
+      }
     },
     {
       "key": "sleep",
@@ -206,7 +286,12 @@
         "square"
       ],
       "icon": "moon",
-      "goodDirection": "neutral"
+      "goodDirection": "neutral",
+      "detail": {
+        "params": {
+          "metric": "sleep"
+        }
+      }
     },
     {
       "key": "workouts",
@@ -225,7 +310,12 @@
         "square"
       ],
       "icon": "barbell",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "workouts"
+        }
+      }
     },
     {
       "key": "mindfulMinutes",
@@ -244,14 +334,22 @@
         "square"
       ],
       "icon": "flower-lotus",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "mindfulMinutes"
+        }
+      }
     },
     {
       "key": "distanceWalkingRunning",
       "label": "Walking + running",
       "description": "Distance you walked or ran in this hour",
       "kind": "quantity",
-      "unit": "km",
+      "unit": {
+        "metric": "km",
+        "imperial": "mi"
+      },
       "source": {
         "type": "capability",
         "id": "health.hourly",
@@ -263,14 +361,26 @@
         "square"
       ],
       "icon": "person-simple-walk",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "precision": {
+        "decimals": 1,
+        "decimalsBelowOne": 2
+      },
+      "detail": {
+        "params": {
+          "metric": "distanceWalkingRunning"
+        }
+      }
     },
     {
       "key": "distanceCycling",
       "label": "Cycling distance",
       "description": "Distance you cycled in this hour",
       "kind": "quantity",
-      "unit": "km",
+      "unit": {
+        "metric": "km",
+        "imperial": "mi"
+      },
       "source": {
         "type": "capability",
         "id": "health.hourly",
@@ -282,7 +392,16 @@
         "square"
       ],
       "icon": "bicycle",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "precision": {
+        "decimals": 1,
+        "decimalsBelowOne": 2
+      },
+      "detail": {
+        "params": {
+          "metric": "distanceCycling"
+        }
+      }
     },
     {
       "key": "flightsClimbed",
@@ -301,7 +420,12 @@
         "square"
       ],
       "icon": "stairs",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "flightsClimbed"
+        }
+      }
     },
     {
       "key": "exerciseMinutes",
@@ -320,7 +444,12 @@
         "square"
       ],
       "icon": "timer",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "exerciseMinutes"
+        }
+      }
     },
     {
       "key": "standHours",
@@ -339,7 +468,12 @@
         "square"
       ],
       "icon": "person-simple",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "standHours"
+        }
+      }
     },
     {
       "key": "restingHeartRate",
@@ -358,7 +492,12 @@
         "square"
       ],
       "icon": "heart",
-      "goodDirection": "down"
+      "goodDirection": "down",
+      "detail": {
+        "params": {
+          "metric": "restingHeartRate"
+        }
+      }
     },
     {
       "key": "heartRateVariability",
@@ -377,7 +516,12 @@
         "square"
       ],
       "icon": "wave-sine",
-      "goodDirection": "up"
+      "goodDirection": "up",
+      "detail": {
+        "params": {
+          "metric": "heartRateVariability"
+        }
+      }
     }
   ],
   "data": {
