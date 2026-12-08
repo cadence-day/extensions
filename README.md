@@ -11,7 +11,8 @@ these packages; it never downloads extension code at run time.
 | `packages/testing` | `@cadence-day/extensions-testing`: fake host and preview | publishable, `0.x` |
 | `packages/check` | `@cadence-day/extensions-check`: manifest validator and source scan | publishable, `0.x` |
 | `extensions/calendar` | `@cadence-day/ext-calendar`: the Calendar reference extension | publishable, own `0.x` version |
-| `extensions/*` | one package per extension (`@cadence-day/ext-<id>`) | HealthKit and Location arrive in E2 and E3 |
+| `extensions/health` | `@cadence-day/ext-health`: the Health (HealthKit) reference extension | publishable, own `0.x` version |
+| `extensions/*` | one package per extension (`@cadence-day/ext-<id>`) | Location arrives in E3 |
 
 The three packages are published to npm as built JavaScript plus `.d.ts`
 (`dist/`), with provenance, from one fixed `0.x` version. An extension reads only the data its manifest
