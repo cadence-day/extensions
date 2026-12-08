@@ -8,6 +8,7 @@ import type {
   CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, PressAction, SdkTranslate, Surface,
   SwatchValue, WindowParams,
 } from "./types.js";
+import { jsonCopy } from "./json.js";
 
 /** The catalogue's longest window per capability, in days (PRD §4). */
 export const CAPABILITY_MAX_DAYS = {
@@ -107,31 +108,6 @@ export function clampScopeWindow(
 export const PRESS_PARAMS_MAX_DEPTH = 4;
 export const PRESS_PARAMS_MAX_CHARS = 1024;
 
-/** A deep copy of plain JSON data, or `undefined` when anything in it is not plain JSON. */
-function jsonCopy(v: unknown, depth: number): { ok: true; value: unknown } | { ok: false } {
-  if (v === null || typeof v === "string" || typeof v === "boolean") return { ok: true, value: v };
-  if (typeof v === "number") return Number.isFinite(v) ? { ok: true, value: v } : { ok: false };
-  if (typeof v !== "object" || depth >= PRESS_PARAMS_MAX_DEPTH) return { ok: false };
-  if (Array.isArray(v)) {
-    const out: unknown[] = [];
-    for (const x of v) {
-      const c = jsonCopy(x, depth + 1);
-      if (!c.ok) return c;
-      out.push(c.value);
-    }
-    return { ok: true, value: Object.freeze(out) };
-  }
-  const proto = Object.getPrototypeOf(v);
-  if (proto !== Object.prototype && proto !== null) return { ok: false };
-  const out: Record<string, unknown> = {};
-  for (const k of Object.keys(v)) {
-    const c = jsonCopy((v as Record<string, unknown>)[k], depth + 1);
-    if (!c.ok) return c;
-    out[k] = c.value;
-  }
-  return { ok: true, value: Object.freeze(out) };
-}
-
 /**
  * A press as data, validated and copied (deep-frozen), or null. Only
  * `{ action: "openDetail", params? }` and `{ action: "setParams", params }`
@@ -147,7 +123,7 @@ export function checkPress(value: unknown): PressAction | null {
   if (v.params === undefined) {
     return v.action === "openDetail" ? Object.freeze({ action: "openDetail" as const }) : null;
   }
-  const c = jsonCopy(v.params, 0);
+  const c = jsonCopy(v.params, PRESS_PARAMS_MAX_DEPTH);
   if (!c.ok || JSON.stringify(c.value).length > PRESS_PARAMS_MAX_CHARS) return null;
   return Object.freeze({ action: v.action, params: c.value });
 }

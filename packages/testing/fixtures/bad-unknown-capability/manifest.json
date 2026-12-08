@@ -18,7 +18,7 @@
   ],
   "capabilities": [
     {
-      "id": "network.fetch",
+      "id": "contacts.read",
       "scope": {
         "fields": [
           "time",

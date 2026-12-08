@@ -31,8 +31,9 @@ rules are strict and enforced by `packages/check` and in review:
   `global`, `process`, `fetch`, `XMLHttpRequest` or `WebSocket`.
 - Declare every capability, metric and window in `manifest.json`, with a
   reason. Ask for the least you need.
-- No network, secrets, writes or native access. These are not capabilities in
-  v1, and requests to add them are declined.
+- No secrets, writes or native access. These are not capabilities in v1, and
+  requests to add them are declined. The one way to the network is a provider
+  extension (SDK 1.2.0, below): the engine makes the request, never your code.
 - No secret and no real personal data in the repo. Fixtures are synthetic.
 
 A new capability, SDK primitive or manifest field needs an engine change in the
@@ -73,6 +74,49 @@ older SDK refuses the extension rather than crashing on it.
 Test all of it with `createFakeHost(ext, { sources, now })`: `renderWidget`,
 `pressWidget`, `openDetail` and the returned sheet's `press`, `setParams`
 and `element()` run the same rules as the app.
+
+### Provider extensions: `auth.oauth` and `network.fetch` (SDK 1.2.0)
+
+A provider extension reads the user's own account at a provider such as
+Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
+`packages/check`:
+
+- **Name a provider, never add one.** `auth.oauth`'s scope is `{ provider,
+  scopes, pkce: "S256", flow }`. The provider, its read-only scopes and its
+  flow must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
+  `activity:read`, flow `broker`). Its `reason` is shown before "Connect". It
+  is never `optional`, and an extension has at most one.
+- **Declare every request.** `network.fetch`'s scope is `{ hosts: [{ host,
+  pathPrefix, methods, graphql? }], maxResponseKb, perHour }`. Each host is an
+  exact lower-case HTTPS host name (no scheme, port, IP address or wildcard),
+  each prefix and method must be inside the provider's registry entry, and a
+  registry host marked `graphql: "query-only"` stays so. `maxResponseKb` is
+  1..512, `perHour` 1..120. `network.fetch` needs `auth.oauth`.
+- **No sensor data beside it.** `network.fetch` may not be combined with
+  `health.hourly`, `location.segments` or `calendar.events`.
+  `timeslice.context` and `storage.kv` are fine.
+- **iOS only.** `platforms` is exactly `["ios"]` (the token lives in the
+  Keychain).
+- **Declare the token.** One `data` item with `store: "device-keychain"`,
+  `encrypted: "keychain"`, `sync: "device-only"`, `backup: "excluded"`,
+  `retention: { kind: "until-deleted" }`, `deletable: true`, `exportable:
+  false`, `appPrivacy: []`.
+- **Still no `fetch`.** Your code asks with a query, `{ capability:
+  "network.fetch", key, params: { host, path, method, query?, body? } }`; the
+  engine checks it (`checkFetchRequest`), attaches the token and returns
+  `results["network.fetch"][key]` as `{ status, json }`, never headers. You
+  never see the token. When the account is not connected the widget gets
+  `unavailable.permission`; after a refused refresh, `unavailable.reconnect`;
+  when Cadence turns the extension off, `unavailable.disabled`.
+
+Test it with `createFakeHost(ext, { provider: { respond, connection, refresh } })`:
+`host.provider.requests` shows what the engine sent (with the fake token),
+and `connect()` / `disconnect()` move between states.
+
+**A new provider, scope or host** needs Cadence to register an OAuth app at the
+provider and to add it to the broker and the engine. Open an issue naming the
+provider and the read-only scopes; a pull request that edits `OAUTH_PROVIDERS`
+alone is declined.
 
 ## Pull requests
 

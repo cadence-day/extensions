@@ -1,3 +1,5 @@
 export * from "./types.js";
 export { defineExtension } from "./define.js";
 export * from "./rules.js";
+export * from "./fetch.js";
+export * from "./providers.js";

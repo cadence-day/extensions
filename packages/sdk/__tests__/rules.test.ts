@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CAPABILITY_MAX_DAYS, PRESS_PARAMS_MAX_CHARS, PRESS_PARAMS_MAX_DEPTH, SDK_VERSION, checkPress, clampDayOffset, clampWindow,
+  CAPABILITY_MAX_DAYS, CONTRACT_VERSION, PRESS_PARAMS_MAX_CHARS, PRESS_PARAMS_MAX_DEPTH, SDK_VERSION, checkPress, clampDayOffset, clampWindow,
   createTranslator, interpolate, localeChain, normalizeSwatchColor, resolvePress, startOfLocalDay, windowFor, windowWidth,
 } from "../src/index";
 
@@ -10,8 +10,9 @@ const FRAG = { startMs: START, endMs: START + H };
 const NOW = new Date(2026, 2, 12, 15, 0).getTime();
 
 describe("contract version", () => {
-  it("is 1.1.0: additive over 1.0.0, so ^1.0.0 extensions still resolve", () => {
-    expect(SDK_VERSION).toBe("1.1.0");
+  it("is 1.2.0: additive over 1.1.0, so ^1.0.0 and ^1.1.0 extensions still resolve", () => {
+    expect(SDK_VERSION).toBe("1.2.0");
+    expect(CONTRACT_VERSION).toBe(1);
   });
 });
 

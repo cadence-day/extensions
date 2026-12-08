@@ -10,8 +10,13 @@ export const CONTRACT_VERSION = 1 as const;
  * 1.1.0 adds, without breaking 1.0.0: press actions, `detailWindow`,
  * `dayOffset`, `Swatch`, `t` and extra locales. An extension that uses any of
  * them declares `engine.sdk: "^1.1.0"`.
+ * 1.2.0 adds, without breaking 1.1.0: the provider capabilities `auth.oauth`
+ * and `network.fetch` (PRD §11.1), `CapabilityQuery.key`, `encrypted:
+ * "keychain"` and the `EmptyReason`s `unavailable.reconnect` and
+ * `unavailable.disabled`. An extension that declares a provider capability
+ * declares `engine.sdk: "^1.2.0"`.
  */
-export const SDK_VERSION = "1.1.0";
+export const SDK_VERSION = "1.2.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -20,7 +25,11 @@ export type CapabilityId =
   | "health.hourly"
   | "location.segments"
   | "calendar.events"
-  | "storage.kv";
+  | "storage.kv"
+  /** 1.2.0: sign in to one provider account (PRD §11.1). The token never reaches the extension. */
+  | "auth.oauth"
+  /** 1.2.0: declared HTTPS requests to that provider's hosts, made by the engine. */
+  | "network.fetch";
 
 export type HealthMetric =
   | "heartRate" | "steps" | "activeEnergy" | "sleep" | "workouts" | "mindfulMinutes"
@@ -55,7 +64,80 @@ export type CapabilityScope = {
   };
   "calendar.events": { fields: CalendarField[]; window: CapabilityWindow; detailWindow?: CapabilityWindow };
   "storage.kv": { quotaKb: number };
+  "auth.oauth": OAuthScope;
+  "network.fetch": FetchScope;
 };
+
+/**
+ * `auth.oauth` (1.2.0, PRD §11.1). At most one per extension (a capability is
+ * declared once), never `optional`. The provider must be in the engine's
+ * provider registry (`OAUTH_PROVIDERS` is its public part); an extension can
+ * only name a provider, never add a host, a URL or a scope. The request's
+ * `reason` is the text shown before "Connect".
+ */
+export interface OAuthScope {
+  /** A provider id in the registry: "strava". */
+  provider: string;
+  /** A non-empty subset of the registry's read-only scopes for that provider. */
+  scopes: string[];
+  /** Always "S256": the engine always uses PKCE, even where the provider ignores it. */
+  pkce: "S256";
+  /** Must equal the registry's flow for the provider. */
+  flow: OAuthFlow;
+}
+/** `broker`: token exchange and refresh go through Cadence's `extension-oauth` function; `direct`: at the provider. */
+export type OAuthFlow = "broker" | "direct";
+export type FetchMethod = "GET" | "POST";
+
+/** One host an extension may reach, inside the registry entry of its provider. */
+export interface FetchHostGrant {
+  /** Exact lower-case DNS name; the engine always uses HTTPS. No scheme, port, path, IP address or wildcard. */
+  host: string;
+  /** Starts with "/". A request path must equal it or continue it at a "/" boundary ("/api/v3/" covers "/api/v3/athlete"). */
+  pathPrefix: string;
+  /** Non-empty, no repeats. */
+  methods: FetchMethod[];
+  /** POST bodies are parsed as GraphQL; a mutation or subscription is refused. Needs `methods: ["POST"]`. */
+  graphql?: "query-only";
+}
+
+/**
+ * `network.fetch` (1.2.0, PRD §11.1). Needs `auth.oauth` in the same
+ * manifest, `platforms: ["ios"]`, and none of `health.hourly`,
+ * `location.segments` or `calendar.events` (v1 ban, owner decision 15).
+ */
+export interface FetchScope {
+  hosts: FetchHostGrant[];
+  /** Integer 1..512: a larger response is dropped (the query answers `no-data`). */
+  maxResponseKb: number;
+  /** Integer 1..120: requests per extension per device per hour; past it, `no-data`. */
+  perHour: number;
+}
+
+/**
+ * `params` of a `network.fetch` query. The engine checks it against the
+ * granted scope (`checkFetchRequest`), then makes the request itself.
+ */
+export interface FetchParams {
+  host: string;
+  /** Path only: no query string, no fragment, no "." or ".." segment. */
+  path: string;
+  method: FetchMethod;
+  /** Becomes the query string. Strings, finite numbers and booleans only. */
+  query?: Record<string, string | number | boolean>;
+  /** POST only: plain JSON, sent as `application/json`. On a `query-only` host: `{ query, variables?, operationName? }`. */
+  body?: unknown;
+}
+
+/**
+ * What the engine returns for one `network.fetch` query, deep-frozen: the
+ * final status and the parsed JSON body. Never headers, cookies, a redirect
+ * target or a non-JSON body.
+ */
+export interface FetchResponse {
+  status: number;
+  json: unknown;
+}
 
 export interface CapabilityRequest<C extends CapabilityId = CapabilityId> {
   id: C;
@@ -86,10 +168,54 @@ export interface WindowParams {
 
 export interface CapabilityQuery {
   capability: CapabilityId;
-  /** Narrowing only; the engine clamps to the granted scope (see `WindowParams`). */
+  /**
+   * 1.2.0. Required for `network.fetch` (`FETCH_KEY`: 1..64 of letters,
+   * digits, `.`, `_`, `-`): its result is `results["network.fetch"][key]`, so
+   * one widget can make several requests. A repeated key: the first query
+   * wins. Ignored for every other capability.
+   */
+  key?: string;
+  /**
+   * Narrowing only; the engine clamps to the granted scope (see
+   * `WindowParams`). For `network.fetch`, a `FetchParams`.
+   */
   params?: WindowParams & Record<string, unknown>;
 }
-export type CapabilityResults = Partial<Record<CapabilityId, unknown>>;
+/**
+ * Ready data only; a capability with nothing to give is absent. For
+ * `network.fetch`, a frozen record from each query's `key` to its
+ * `FetchResponse`, holding only the keys that got one. `auth.oauth` is never
+ * queried and never present.
+ */
+export type CapabilityResults = Partial<Record<Exclude<CapabilityId, "network.fetch">, unknown>> & {
+  "network.fetch"?: Readonly<Record<string, FetchResponse>>;
+};
+
+/**
+ * Why the engine has nothing for a widget or sheet (1.2.0 names the closed
+ * set; 1.0.0 already sent most of them). When nothing a widget asked for came
+ * back, the engine sets `{ status: "empty", reason }` with the first reason
+ * that is not `no-data`, and never calls `select`. An extension renders it
+ * with `ui.Empty reasonKey={reason}`; the engine owns the words.
+ *
+ * - `no-data`: nothing there, or the request was outside the grant (a probe
+ *   learns nothing), or a provider request failed in transit (the token is kept).
+ * - `unavailable.flag`, `.reviewBuild`, `.guest`: the build or account has it off.
+ * - `unavailable.permission`: an OS permission is not granted, or (provider
+ *   extensions) the account is not connected.
+ * - `unavailable.reconnect` (1.2.0): the provider refused the refresh, or
+ *   answered 401 after one; the token is deleted and the user must reconnect.
+ * - `unavailable.disabled` (1.2.0): Cadence's kill switch turned the
+ *   extension, or this version of it, off.
+ */
+export type EmptyReason =
+  | "no-data"
+  | "unavailable.flag"
+  | "unavailable.reviewBuild"
+  | "unavailable.guest"
+  | "unavailable.permission"
+  | "unavailable.reconnect"
+  | "unavailable.disabled";
 
 export type WidgetState<T> =
   | { status: "loading" }
@@ -260,13 +386,17 @@ export interface PreferenceDeclaration {
   dependsOn?: string;
 }
 
-/** PRD extension-packages.md §2, unchanged. v1: every item is device-only. */
+/**
+ * PRD extension-packages.md §2. v1: every item is device-only. 1.2.0: a
+ * provider extension declares its token as one item with `store:
+ * "device-keychain"` and `encrypted: "keychain"` (PRD §11.1).
+ */
 export interface CollectedItem {
   key: string;
   plain: string;
   fields: string[];
   store: "device-sqlite" | "device-memory" | "device-keychain" | "supabase" | "supabase-vault";
-  encrypted: "file-protection" | "cdv2" | "vault" | "none";
+  encrypted: "file-protection" | "cdv2" | "vault" | "keychain" | "none";
   sync: "device-only" | "server";
   backup: "excluded" | "included" | "n/a";
   retention: { kind: "until-deleted" } | { kind: "rolling"; hours: number } | { kind: "not-stored" };
