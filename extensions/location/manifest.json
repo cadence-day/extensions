@@ -1,0 +1,139 @@
+{
+  "contractVersion": 1,
+  "id": "location",
+  "name": "Location",
+  "summary": "Where you were in the hour you logged, on a map",
+  "icon": "map-trifold",
+  "version": "0.0.0",
+  "author": {
+    "name": "Cadence",
+    "kind": "cadence",
+    "url": "https://github.com/cadence-day/extensions/tree/main/extensions/location"
+  },
+  "engine": {
+    "sdk": "^1.3.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "flag": "map",
+  "capabilities": [
+    {
+      "id": "location.segments",
+      "scope": {
+        "precision": "path",
+        "window": {
+          "kind": "fragment"
+        },
+        "detailWindow": {
+          "kind": "lastDays",
+          "max": 7
+        }
+      },
+      "reason": "Shows where you stayed or moved in the hour you open, and that day's journey. Kept on this phone only."
+    }
+  ],
+  "preferences": [
+    {
+      "key": "showMap",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.showMap",
+      "gates": [
+        {
+          "widget": "map"
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "key": "map",
+      "titleKey": "widget.map.title",
+      "descriptionKey": "widget.map.description",
+      "sizes": [
+        "half"
+      ],
+      "defaultSize": "half",
+      "requires": [
+        "location.segments"
+      ],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": {
+    "key": "journey"
+  },
+  "data": {
+    "items": [
+      {
+        "key": "location.segments",
+        "plain": "Where you stayed or moved, per fragment, kept on this phone only",
+        "fields": [
+          "kind",
+          "start",
+          "end",
+          "centroid",
+          "radius",
+          "path",
+          "distance",
+          "motion",
+          "timeslice"
+        ],
+        "store": "device-sqlite",
+        "encrypted": "file-protection",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": true,
+        "appPrivacy": []
+      },
+      {
+        "key": "location.fixes",
+        "plain": "Raw positions waiting to become a stay or a journey, cleared once they do, on this phone only",
+        "fields": [
+          "time",
+          "latitude",
+          "longitude",
+          "accuracy",
+          "speed",
+          "motion"
+        ],
+        "store": "device-sqlite",
+        "encrypted": "file-protection",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.map.title": "Map",
+      "widget.map.description": "Where you were during this fragment",
+      "widget.map.label": "Map of where you were in this hour. Opens the day's journey",
+      "preference.showMap": "Show the map on a fragment",
+      "empty.noLocation": "No location in this hour",
+      "detail.journey.title": "This day",
+      "detail.journey.label": "Your journey on {date}",
+      "detail.journey.previousDay": "Previous day",
+      "detail.journey.nextDay": "Next day",
+      "detail.journey.previousSegment": "Previous segment",
+      "detail.journey.nextSegment": "Next segment",
+      "detail.journey.none": "No location on this day",
+      "detail.journey.thisHour": "This hour",
+      "segment.stay": "Stay",
+      "segment.journey": "Journey",
+      "segment.time": "{start} – {end}",
+      "segment.detail": "{time} · {duration}"
+    }
+  }
+}

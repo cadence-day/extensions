@@ -1,0 +1,53 @@
+{
+  "name": "@cadence-day/ext-location",
+  "version": "0.0.0",
+  "private": false,
+  "description": "Cadence Location extension: a map of where you were in the hour you logged, and that day's journey, segment by segment.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cadence-day/extensions.git",
+    "directory": "extensions/location"
+  },
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./manifest.json": "./manifest.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "manifest.json",
+    "locales"
+  ],
+  "dependencies": {
+    "@cadence-day/extensions-sdk": "0.0.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@cadence-day/extensions-check": "0.0.0",
+    "@cadence-day/extensions-testing": "0.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-test-renderer": "^19.0.0",
+    "react": "^19.0.0",
+    "react-test-renderer": "^19.0.0",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "TZ=UTC vitest run && TZ=America/New_York vitest run && TZ=Asia/Kolkata vitest run"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
