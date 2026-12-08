@@ -6,5 +6,6 @@ and published on its own version (outside the SDK's fixed group).
 | Folder | Package | What |
 | --- | --- | --- |
 | [`calendar`](calendar/README.md) | `@cadence-day/ext-calendar` | Calendar events in the hour (widget) and the day's agenda (detail sheet). The template for a new extension. |
+| [`health`](health/README.md) | `@cadence-day/ext-health` | One Tier 1 card per Health metric (13, no component) and seven days of a metric (detail sheet). The template for the zero-code route. |
 
-HealthKit and Location arrive in E2 and E3.
+Location arrives in E3.

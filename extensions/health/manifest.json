@@ -1,0 +1,482 @@
+{
+  "contractVersion": 1,
+  "id": "health",
+  "name": "Health",
+  "summary": "Your Apple Health data next to the hour you logged",
+  "icon": "heartbeat",
+  "version": "0.0.0",
+  "author": {
+    "name": "Cadence",
+    "kind": "cadence",
+    "url": "https://github.com/cadence-day/extensions/tree/main/extensions/health"
+  },
+  "engine": {
+    "sdk": "^1.1.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "flag": "healthKit",
+  "capabilities": [
+    {
+      "id": "health.hourly",
+      "scope": {
+        "metrics": [
+          "heartRate",
+          "steps",
+          "activeEnergy",
+          "sleep",
+          "workouts",
+          "mindfulMinutes",
+          "distanceWalkingRunning",
+          "distanceCycling",
+          "flightsClimbed",
+          "exerciseMinutes",
+          "standHours",
+          "restingHeartRate",
+          "heartRateVariability"
+        ],
+        "window": {
+          "kind": "fragment"
+        },
+        "detailWindow": {
+          "kind": "lastDays",
+          "max": 7
+        }
+      },
+      "reason": "Shows your Apple Health totals for the hour you open, and 7 days of one metric. Read on this phone only."
+    }
+  ],
+  "preferences": [
+    {
+      "key": "heartRate",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.heartRate"
+    },
+    {
+      "key": "steps",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.steps"
+    },
+    {
+      "key": "activeEnergy",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.activeEnergy"
+    },
+    {
+      "key": "sleep",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.sleep"
+    },
+    {
+      "key": "workouts",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.workouts"
+    },
+    {
+      "key": "mindfulMinutes",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.mindfulMinutes"
+    },
+    {
+      "key": "distanceWalkingRunning",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.distanceWalkingRunning"
+    },
+    {
+      "key": "distanceCycling",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.distanceCycling"
+    },
+    {
+      "key": "flightsClimbed",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.flightsClimbed"
+    },
+    {
+      "key": "exerciseMinutes",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.exerciseMinutes"
+    },
+    {
+      "key": "standHours",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.standHours"
+    },
+    {
+      "key": "restingHeartRate",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.restingHeartRate"
+    },
+    {
+      "key": "heartRateVariability",
+      "type": "boolean",
+      "default": true,
+      "labelKey": "preference.heartRateVariability"
+    }
+  ],
+  "widgets": [],
+  "detailSheet": {
+    "key": "history"
+  },
+  "timesliceMetrics": [
+    {
+      "key": "heartRate",
+      "label": "Heart rate",
+      "description": "Your average heart rate in this hour, with its low and high",
+      "kind": "range",
+      "unit": "bpm",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "heartRate"
+      },
+      "aggregate": "mean",
+      "renderer": "stat-range",
+      "sizes": [
+        "square"
+      ],
+      "icon": "heartbeat",
+      "goodDirection": "neutral"
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "description": "Steps you took in this hour",
+      "kind": "count",
+      "unit": "steps",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "steps"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "footprints",
+      "goodDirection": "up"
+    },
+    {
+      "key": "activeEnergy",
+      "label": "Active energy",
+      "description": "Active calories you burned in this hour",
+      "kind": "quantity",
+      "unit": "kcal",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "activeEnergy"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "flame",
+      "goodDirection": "up"
+    },
+    {
+      "key": "sleep",
+      "label": "Sleep",
+      "description": "Minutes asleep in this hour",
+      "kind": "duration",
+      "unit": "min",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "sleep"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "moon",
+      "goodDirection": "neutral"
+    },
+    {
+      "key": "workouts",
+      "label": "Workouts",
+      "description": "Minutes of workouts in this hour, with each workout's distance",
+      "kind": "duration",
+      "unit": "min",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "workouts"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "barbell",
+      "goodDirection": "up"
+    },
+    {
+      "key": "mindfulMinutes",
+      "label": "Mindful minutes",
+      "description": "Mindful minutes in this hour",
+      "kind": "duration",
+      "unit": "min",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "mindfulMinutes"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "flower-lotus",
+      "goodDirection": "up"
+    },
+    {
+      "key": "distanceWalkingRunning",
+      "label": "Walking + running",
+      "description": "Distance you walked or ran in this hour",
+      "kind": "quantity",
+      "unit": "km",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "distanceWalkingRunning"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "person-simple-walk",
+      "goodDirection": "up"
+    },
+    {
+      "key": "distanceCycling",
+      "label": "Cycling distance",
+      "description": "Distance you cycled in this hour",
+      "kind": "quantity",
+      "unit": "km",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "distanceCycling"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "bicycle",
+      "goodDirection": "up"
+    },
+    {
+      "key": "flightsClimbed",
+      "label": "Flights climbed",
+      "description": "Flights of stairs you climbed in this hour",
+      "kind": "count",
+      "unit": "floors",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "flightsClimbed"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "stairs",
+      "goodDirection": "up"
+    },
+    {
+      "key": "exerciseMinutes",
+      "label": "Exercise minutes",
+      "description": "Exercise minutes in this hour",
+      "kind": "duration",
+      "unit": "min",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "exerciseMinutes"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "timer",
+      "goodDirection": "up"
+    },
+    {
+      "key": "standHours",
+      "label": "Stand hours",
+      "description": "Whether you stood and moved for a minute in this hour",
+      "kind": "count",
+      "unit": "h",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "standHours"
+      },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "person-simple",
+      "goodDirection": "up"
+    },
+    {
+      "key": "restingHeartRate",
+      "label": "Resting heart rate",
+      "description": "Your resting heart rate, when Health recorded one in this hour",
+      "kind": "level",
+      "unit": "bpm",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "restingHeartRate"
+      },
+      "aggregate": "mean",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "heart",
+      "goodDirection": "down"
+    },
+    {
+      "key": "heartRateVariability",
+      "label": "Heart rate variability",
+      "description": "Your heart rate variability (SDNN) in this hour",
+      "kind": "level",
+      "unit": "ms",
+      "source": {
+        "type": "capability",
+        "id": "health.hourly",
+        "metric": "heartRateVariability"
+      },
+      "aggregate": "mean",
+      "renderer": "stat",
+      "sizes": [
+        "square"
+      ],
+      "icon": "wave-sine",
+      "goodDirection": "up"
+    }
+  ],
+  "data": {
+    "items": [
+      {
+        "key": "health.hourly",
+        "plain": "Hourly totals from Apple Health (heart rate, steps, sleep, workouts and more), kept on this phone only",
+        "fields": [
+          "metric",
+          "hour",
+          "value",
+          "min",
+          "max",
+          "unit",
+          "workouts"
+        ],
+        "store": "device-sqlite",
+        "encrypted": "file-protection",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": true,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "metrics.heartRate.title": "Heart rate",
+      "metrics.heartRate.description": "Your average heart rate in this hour, with its low and high",
+      "metrics.steps.title": "Steps",
+      "metrics.steps.description": "Steps you took in this hour",
+      "metrics.activeEnergy.title": "Active energy",
+      "metrics.activeEnergy.description": "Active calories you burned in this hour",
+      "metrics.sleep.title": "Sleep",
+      "metrics.sleep.description": "Minutes asleep in this hour",
+      "metrics.workouts.title": "Workouts",
+      "metrics.workouts.description": "Minutes of workouts in this hour, with each workout's distance",
+      "metrics.mindfulMinutes.title": "Mindful minutes",
+      "metrics.mindfulMinutes.description": "Mindful minutes in this hour",
+      "metrics.distanceWalkingRunning.title": "Walking + running",
+      "metrics.distanceWalkingRunning.description": "Distance you walked or ran in this hour",
+      "metrics.distanceCycling.title": "Cycling distance",
+      "metrics.distanceCycling.description": "Distance you cycled in this hour",
+      "metrics.flightsClimbed.title": "Flights climbed",
+      "metrics.flightsClimbed.description": "Flights of stairs you climbed in this hour",
+      "metrics.exerciseMinutes.title": "Exercise minutes",
+      "metrics.exerciseMinutes.description": "Exercise minutes in this hour",
+      "metrics.standHours.title": "Stand hours",
+      "metrics.standHours.description": "Whether you stood and moved for a minute in this hour",
+      "metrics.restingHeartRate.title": "Resting heart rate",
+      "metrics.restingHeartRate.description": "Your resting heart rate, when Health recorded one in this hour",
+      "metrics.heartRateVariability.title": "Heart rate variability",
+      "metrics.heartRateVariability.description": "Your heart rate variability (SDNN) in this hour",
+      "preference.heartRate": "Heart rate",
+      "preference.steps": "Steps",
+      "preference.activeEnergy": "Active energy",
+      "preference.sleep": "Sleep",
+      "preference.workouts": "Workouts",
+      "preference.mindfulMinutes": "Mindful minutes",
+      "preference.distanceWalkingRunning": "Walking + running",
+      "preference.distanceCycling": "Cycling distance",
+      "preference.flightsClimbed": "Flights climbed",
+      "preference.exerciseMinutes": "Exercise minutes",
+      "preference.standHours": "Stand hours",
+      "preference.restingHeartRate": "Resting heart rate",
+      "preference.heartRateVariability": "Heart rate variability",
+      "empty.noData": "No Health data in the last 7 days",
+      "detail.history.title": "Last 7 days",
+      "detail.history.label": "{metric}, last 7 days",
+      "detail.history.previousMetric": "Previous metric",
+      "detail.history.nextMetric": "Next metric",
+      "detail.history.previousDay": "Previous day",
+      "detail.history.nextDay": "Next day",
+      "detail.history.dailyAverage": "Daily average",
+      "detail.history.byHour": "By hour",
+      "detail.history.noData": "No data on this day",
+      "detail.history.workouts": "Workouts",
+      "range.min": "Low",
+      "range.mean": "Average",
+      "range.max": "High",
+      "workout.other": "Workout",
+      "workout.type.13": "Cycling",
+      "workout.type.16": "Elliptical",
+      "workout.type.20": "Strength training",
+      "workout.type.24": "Hiking",
+      "workout.type.35": "Rowing",
+      "workout.type.37": "Running",
+      "workout.type.46": "Swimming",
+      "workout.type.50": "Strength training",
+      "workout.type.52": "Walking",
+      "workout.type.57": "Yoga",
+      "workout.type.63": "HIIT",
+      "workout.type.66": "Pilates",
+      "workout.type.73": "Mixed cardio",
+      "workout.type.3000": "Workout"
+    }
+  }
+}
