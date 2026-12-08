@@ -1,0 +1,112 @@
+{
+  "contractVersion": 1,
+  "id": "hour-health",
+  "name": "Hour health",
+  "summary": "Steps, heart rate and distance next to the hour",
+  "icon": "heartbeat",
+  "version": "1.0.0",
+  "author": { "name": "Cadence", "kind": "cadence" },
+  "engine": { "sdk": "^1.3.0" },
+  "platforms": ["ios"],
+  "capabilities": [
+    {
+      "id": "health.hourly",
+      "scope": {
+        "metrics": ["steps", "heartRate", "distanceWalkingRunning"],
+        "window": { "kind": "fragment" },
+        "detailWindow": { "kind": "lastDays", "max": 7 }
+      },
+      "reason": "Shows your steps, heart rate and distance for the hour, and the week of one of them."
+    }
+  ],
+  "preferences": [
+    { "key": "steps", "type": "boolean", "default": true, "labelKey": "preference.steps", "gates": [{ "metric": "steps" }] },
+    { "key": "heartRate", "type": "boolean", "default": true, "labelKey": "preference.heartRate", "gates": [{ "metric": "heartRate" }] },
+    { "key": "distanceCard", "type": "boolean", "default": true, "labelKey": "preference.distanceCard", "gates": [{ "card": "distance" }] },
+    { "key": "summary", "type": "boolean", "default": true, "labelKey": "preference.summary", "gates": [{ "widget": "summary" }] },
+    { "key": "summaryCount", "type": "boolean", "default": false, "labelKey": "preference.summaryCount", "dependsOn": "summary" }
+  ],
+  "widgets": [
+    {
+      "key": "summary",
+      "titleKey": "widget.summary.title",
+      "descriptionKey": "widget.summary.description",
+      "sizes": ["half"],
+      "defaultSize": "half",
+      "requires": ["health.hourly"],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": { "key": "week" },
+  "timesliceMetrics": [
+    {
+      "key": "steps",
+      "label": "Steps",
+      "description": "Steps you took in this hour",
+      "kind": "count",
+      "unit": "steps",
+      "source": { "type": "capability", "id": "health.hourly", "metric": "steps" },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": ["square"],
+      "icon": "footprints",
+      "goodDirection": "up",
+      "detail": { "params": { "metric": "steps" } }
+    },
+    {
+      "key": "heartRate",
+      "label": "Heart rate",
+      "description": "Your average heart rate in this hour, with its low and high",
+      "kind": "range",
+      "unit": "bpm",
+      "source": { "type": "capability", "id": "health.hourly", "metric": "heartRate" },
+      "aggregate": "mean",
+      "renderer": "stat-range",
+      "sizes": ["square"],
+      "icon": "heartbeat",
+      "detail": { "params": { "metric": "heartRate" } }
+    },
+    {
+      "key": "distance",
+      "label": "Walking + running",
+      "description": "Distance you walked or ran in this hour",
+      "kind": "quantity",
+      "unit": { "metric": "km", "imperial": "mi" },
+      "source": { "type": "capability", "id": "health.hourly", "metric": "distanceWalkingRunning" },
+      "aggregate": "sum",
+      "renderer": "stat",
+      "sizes": ["square"],
+      "icon": "person-simple-walk",
+      "precision": { "decimals": 1, "decimalsBelowOne": 2 }
+    }
+  ],
+  "data": {
+    "items": [
+      {
+        "key": "health.hourly",
+        "plain": "Hourly totals from Apple Health, kept on this phone",
+        "fields": ["steps", "heartRate", "distanceWalkingRunning"],
+        "store": "device-sqlite",
+        "encrypted": "file-protection",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": { "kind": "until-deleted" },
+        "deletable": true,
+        "exportable": true,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.summary.title": "Hour summary",
+      "widget.summary.description": "Which health metrics have data this hour",
+      "widget.summary.count": "{count} metrics",
+      "preference.steps": "Steps",
+      "preference.heartRate": "Heart rate",
+      "preference.distanceCard": "Distance card",
+      "preference.summary": "Hour summary",
+      "preference.summaryCount": "Show the count"
+    }
+  }
+}

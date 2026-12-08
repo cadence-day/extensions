@@ -11,8 +11,8 @@ as pure functions: no app import, no native import, no I/O, no clock.
 Published to npm as built JavaScript and `.d.ts` (`dist/`), `0.x`, with provenance.
 
 `SDK_VERSION` is the contract version that `engine.sdk` ranges are checked
-against (`1.2.0`); the npm version is separate and stays `0.x`.
-`CONTRACT_VERSION` (the manifest format) stays `1`: 1.2.0 only adds.
+against (`1.3.0`); the npm version is separate and stays `0.x`.
+`CONTRACT_VERSION` (the manifest format) stays `1`: each minor only adds.
 
 ## What 1.1.0 adds (additive over 1.0.0)
 
@@ -42,7 +42,35 @@ registered, read through requests the engine makes.
 | Data | `CollectedItem.encrypted` gains `"keychain"` | |
 
 The token never reaches an extension: not in props, results, state or
-`reportIssue`. Extension code still may not contain `fetch`. The doc comments in `src/types.ts` and `src/rules.ts` are the
+`reportIssue`. Extension code still may not contain `fetch`.
+
+## What 1.3.0 adds (additive over 1.2.0)
+
+Gaps found while building the Health extension: Tier 1 cards become a typed,
+checked contract, and preferences say what they switch off.
+
+| Area | Types | Rule (shared by the engine and the fake host) |
+| --- | --- | --- |
+| Tier 1 cards | `TimesliceMetricDefinition` (was `Record<string, unknown>`), `MetricKind`, `MetricAggregate`, `MetricRenderer`, `MetricUnit`, `MetricCapabilitySource` | `METRIC_LEGALITY`, `isLegalMetric`, `METRIC_UNITS`, `METRIC_KEY`, `METRIC_SOURCES`; `packages/check` enforces the rest |
+| A card opens the sheet | `TimesliceMetricDefinition.detail` (`MetricDetail`: `{ params? }`) | `metricPress`, then `resolvePress` |
+| Number display | `MetricPrecision` (`decimals`, `decimalsBelowOne`, `rounding`), `MetricRounding` | `roundMetric`, `roundTo` |
+| Locale-dependent unit | `LocalizedUnit` (`{ metric: "km", imperial: "mi" }`), `MeasurementSystem` | `pickUnit`, `usesImperialUnits`, `UNIT_PAIRS` |
+| Preference gating | `PreferenceDeclaration.gates`, `PreferenceGate` (`{ metric }`, `{ widget }`, `{ card }`) | `effectivePreferences`, `preferenceGates`, `gateScope` |
+| Preferences in components | `preferences: PreferenceValues` on widget and detail props (read-only) | `effectivePreferences` |
+| `lastDays` on the detail sheet | `WindowParams.days`, `DetailContext` | `clampWindow`: on the detail surface `lastDays` ends on the detail day |
+
+An extension that uses `detail`, `precision`, a `LocalizedUnit` or `gates`
+declares `engine.sdk: "^1.3.0"`; `packages/check` refuses a lower floor
+(`engine-too-old`), because an older app would ignore them.
+
+**`lastDays` anchor: why not `DetailContext.nowMs`.** A sheet opened from a
+past fragment wants the days up to that fragment. With a clock, it could only
+draw the days the engine chose (ending today), and the oldest days it wanted
+would still fall outside the window. Anchoring keeps the width and the cut at
+now, so it never widens a grant, and extension code stays clock-free. Opened
+from today, nothing changes; widgets still count back from now.
+
+The doc comments in `src/types.ts`, `src/rules.ts` and `src/tier1.ts` are the
 contract.
 
 Entry points: `.`, `./types`, `./manifest.schema.json` (all under `dist/`).

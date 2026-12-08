@@ -10,8 +10,8 @@ const FRAG = { startMs: START, endMs: START + H };
 const NOW = new Date(2026, 2, 12, 15, 0).getTime();
 
 describe("contract version", () => {
-  it("is 1.2.0: additive over 1.1.0, so ^1.0.0 and ^1.1.0 extensions still resolve", () => {
-    expect(SDK_VERSION).toBe("1.2.0");
+  it("is 1.3.0: additive over 1.2.0, so ^1.0.0, ^1.1.0 and ^1.2.0 extensions still resolve", () => {
+    expect(SDK_VERSION).toBe("1.3.0");
     expect(CONTRACT_VERSION).toBe(1);
   });
 });
@@ -56,6 +56,33 @@ describe("windows", () => {
     expect(clampWindow(w, FRAG, NOW, 7, { days: 2 })).toEqual({ startMs: startOfLocalDay(NOW, -1), endMs: NOW });
     expect(clampWindow(w, FRAG, NOW, 7, { days: 30 })).toEqual(clampWindow(w, FRAG, NOW, 7));
     expect(clampWindow({ kind: "lastDays", max: 99 }, FRAG, NOW, 7)).toEqual(clampWindow(w, FRAG, NOW, 7));
+  });
+
+  describe("lastDays on the detail surface ends on the detail day (1.3.0)", () => {
+    const w = { kind: "lastDays" as const, max: 7 };
+    it("from a past fragment: the 7 local days ending on the fragment's day, nothing after it", () => {
+      // FRAG is 10 March, NOW 12 March: 4 to 10 March, not 6 to 12 March.
+      expect(clampWindow(w, FRAG, NOW, 7, {}, "detail")).toEqual({ startMs: new Date(2026, 2, 4).getTime(), endMs: new Date(2026, 2, 11).getTime() });
+      expect(clampWindow(w, FRAG, NOW, 7, { days: 2 }, "detail")).toEqual({ startMs: new Date(2026, 2, 9).getTime(), endMs: new Date(2026, 2, 11).getTime() });
+      expect(clampWindow({ kind: "lastDays", max: 99 }, FRAG, NOW, 7, {}, "detail")).toEqual(clampWindow(w, FRAG, NOW, 7, {}, "detail"));
+    });
+    it("from today's fragment: unchanged, still cut at now", () => {
+      const today = { startMs: NOW - H, endMs: NOW };
+      expect(clampWindow(w, today, NOW, 7, {}, "detail")).toEqual(clampWindow(w, today, NOW, 7, {}, "widget"));
+      expect(clampWindow(w, today, NOW, 7, {}, "detail")).toEqual({ startMs: startOfLocalDay(NOW, -6), endMs: NOW });
+    });
+    it("is never wider than the widget surface's window, and never reaches past now", () => {
+      for (const anchor of [FRAG, { startMs: NOW - H, endMs: NOW }, { startMs: START - 20 * 24 * H, endMs: START - 20 * 24 * H + H }]) {
+        const s = clampWindow(w, anchor, NOW, 7, {}, "detail")!;
+        expect(s.endMs).toBeLessThanOrEqual(NOW);
+        expect(s.endMs - s.startMs).toBeLessThanOrEqual(7 * 24 * H + H); // a DST day is 25 h
+      }
+      // An anchor after now (a clock skew) still answers nothing past now.
+      expect(clampWindow(w, { startMs: NOW + 26 * H, endMs: NOW + 27 * H }, NOW, 7, {}, "detail")!.endMs).toBe(NOW);
+    });
+    it("the widget surface still counts back from now, whatever the anchor", () => {
+      expect(clampWindow(w, FRAG, NOW, 7, {}, "widget")).toEqual({ startMs: startOfLocalDay(NOW, -6), endMs: NOW });
+    });
   });
 });
 

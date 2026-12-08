@@ -15,8 +15,15 @@ export const CONTRACT_VERSION = 1 as const;
  * "keychain"` and the `EmptyReason`s `unavailable.reconnect` and
  * `unavailable.disabled`. An extension that declares a provider capability
  * declares `engine.sdk: "^1.2.0"`.
+ * 1.3.0 adds, without breaking 1.2.0: typed and validated `timesliceMetrics`
+ * (`TimesliceMetricDefinition`) with `detail`, `precision` and a
+ * locale-dependent `unit`; `PreferenceDeclaration.gates`; the read-only
+ * `preferences` prop; and, on the detail surface, `lastDays` counted back from
+ * the detail day (`clampWindow`). An extension that uses `detail`,
+ * `precision`, a `{ metric, imperial }` unit or `gates` declares
+ * `engine.sdk: "^1.3.0"` (`packages/check` refuses a lower floor).
  */
-export const SDK_VERSION = "1.2.0";
+export const SDK_VERSION = "1.3.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -162,7 +169,12 @@ export interface WindowParams {
    * Ignored on the widget surface and for `fragment` and `lastDays` windows.
    */
   dayOffset?: number;
-  /** `lastDays` windows: show only the last `days` days (an integer, clamped to `1..max`). */
+  /**
+   * `lastDays` windows: show only the last `days` days (an integer, clamped to
+   * `1..max`). On the widget surface the days end today (at now); on the
+   * detail surface (1.3.0) they end on the anchor day, the local day of
+   * `DetailContext.windowStartMs`, and are still cut at now.
+   */
   days?: number;
 }
 
@@ -235,7 +247,9 @@ export interface TimesliceWidgetContext {
  * Fixed for the life of one open detail sheet; `setParams` does not change it.
  * `windowStartMs`..`windowEndMs` is the fragment the sheet was opened from
  * (the hour before now when it has none), cut at now. Its local day is the
- * anchor day that `dayOffset` counts from.
+ * anchor day: `dayOffset` counts from it, and (1.3.0) a `lastDays`
+ * `detailWindow` ends on it, so a sheet opened from last Tuesday sees the
+ * days up to last Tuesday, not up to today.
  */
 export interface DetailContext {
   timesliceId?: string;
@@ -335,6 +349,13 @@ export interface ExtensionWidgetProps<T> {
   /** The extension's own strings (1.1.0). */
   t: SdkTranslate;
   /**
+   * The user's preference values (1.3.0), read-only. See `PreferenceValues`.
+   * A 1.3.0 engine always passes it; it is optional in the type so code that
+   * builds these props by hand (tests, a 1.2 host) still compiles. Read it as
+   * `preferences?.key`.
+   */
+  preferences?: PreferenceValues;
+  /**
    * Undefined unless the manifest says `hasDetail` and the mode is live. Kept
    * from 1.0.0; a user's tap reaches it only through a press
    * (`{ action: "openDetail" }` on `Card` or `Button`) or the card chrome.
@@ -359,6 +380,13 @@ export interface ExtensionDetailProps<T, P = unknown> {
   format: SdkFormat;
   /** The extension's own strings (1.1.0). */
   t: SdkTranslate;
+  /**
+   * The user's preference values (1.3.0), read-only. See `PreferenceValues`.
+   * A 1.3.0 engine always passes it; it is optional in the type so code that
+   * builds these props by hand (tests, a 1.2 host) still compiles. Read it as
+   * `preferences?.key`.
+   */
+  preferences?: PreferenceValues;
   close: () => void;
 }
 export interface ExtensionDetailSheet<T = unknown, P = unknown> {
@@ -383,7 +411,136 @@ export interface PreferenceDeclaration {
   type: "boolean";
   default: boolean;
   labelKey: string;
+  /** Another preference's key: while that one is off, this one is shown disabled and counts as off. */
   dependsOn?: string;
+  /**
+   * 1.3.0. What this preference switches off while it is off (see
+   * `PreferenceGate`). Without `gates` a preference gates nothing: the engine
+   * only stores it and hands it to components in `preferences`.
+   */
+  gates?: PreferenceGate[];
+}
+
+/**
+ * One thing a preference switches off (1.3.0), named by exactly one key. While
+ * the preference is off (its own value, or its `dependsOn` parent off):
+ *
+ * - `{ metric }`: a metric of the declared `health.hourly` scope. The engine
+ *   leaves it out of every `health.hourly` query, on every surface (widgets,
+ *   Tier 1 cards, the detail sheet), as if the scope did not list it; with no
+ *   metric left the query answers `no-data`. Every Tier 1 card whose
+ *   `source.metric` is that metric is hidden too.
+ * - `{ widget }`: a key of `widgets`. The widget is absent, as when a
+ *   required capability is not granted.
+ * - `{ card }`: a key of `timesliceMetrics`. The Tier 1 card is absent.
+ *
+ * Hidden means absent from the sheet and from edit mode's catalogue, not an
+ * empty state. `packages/check` refuses a target the manifest does not
+ * declare. Rules: `effectivePreferences`, `preferenceGates`, `gateScope`.
+ */
+export type PreferenceGate = { metric: HealthMetric } | { widget: string } | { card: string };
+
+/**
+ * What components receive as `preferences` (1.3.0): every declared preference
+ * key, mapped to its effective value (the stored value, else the default; off
+ * while its `dependsOn` parent is off). Frozen. Undeclared keys are absent.
+ * Changing a value is the engine's settings screen's job, never a component's.
+ */
+export type PreferenceValues = Readonly<Record<string, boolean>>;
+
+/* ---------- Tier 1: timesliceMetrics (1.3.0 types and rules) ---------- */
+
+/**
+ * PRD timeslice-sheet-widgets.md §6: kind decides the legal aggregates and
+ * renderers (`METRIC_LEGALITY`). `state` and `events`, and the
+ * `distribution` and `event-list` renderers, have no capability that
+ * supplies them in v1, so a manifest cannot declare them yet.
+ */
+export type MetricKind = "count" | "quantity" | "duration" | "level" | "range";
+export type MetricAggregate = "sum" | "count" | "latest" | "mean" | "min" | "max";
+export type MetricRenderer = "stat" | "stat-range";
+/** The closed unit list (`METRIC_UNITS`). The app writes the unit; an extension cannot add one. */
+export type MetricUnit = "steps" | "bpm" | "kcal" | "min" | "h" | "ms" | "km" | "mi" | "m" | "ft" | "floors" | "%";
+/**
+ * A unit that depends on the user's measurement system (1.3.0): the engine
+ * draws `imperial` where the device's measurement system is `us` or `uk`,
+ * else `metric` (`pickUnit`). Only the pairs in `UNIT_PAIRS`
+ * (`km`/`mi`, `m`/`ft`). The engine converts `health.hourly` distance rows by
+ * the same switch, so the label always matches the number.
+ */
+export interface LocalizedUnit {
+  metric: MetricUnit;
+  imperial: MetricUnit;
+}
+/** The device's measurement system, as the app reads it (expo-localization's `measurementSystem`). */
+export type MeasurementSystem = "metric" | "us" | "uk";
+
+/** `half-up` rounds .5 away from zero; `half-even` to the even digit; `floor`/`ceil` towards -∞/+∞; `trunc` towards zero. */
+export type MetricRounding = "half-up" | "half-even" | "floor" | "ceil" | "trunc";
+/**
+ * How a Tier 1 card writes its number (1.3.0), applied by `roundMetric` to
+ * the value and, for `stat-range`, to min and max as well. Absent: 0
+ * decimals, `half-up` ("72", never "72.4").
+ */
+export interface MetricPrecision {
+  /** Integer 0..3: digits after the decimal point, always shown ("2.0 km"). */
+  decimals: number;
+  /** Integer 0..3, used instead of `decimals` when the rounded magnitude is below 1 ("0.04 km"). */
+  decimalsBelowOne?: number;
+  /** Default `half-up`. */
+  rounding?: MetricRounding;
+}
+
+/**
+ * A Tier 1 card that opens the extension's detail sheet when tapped (1.3.0).
+ * Needs `manifest.detailSheet`. `params` is plain JSON within the press
+ * limits (`PRESS_PARAMS_MAX_DEPTH`, `PRESS_PARAMS_MAX_CHARS`); the engine
+ * opens the sheet exactly as for `{ action: "openDetail", params }` from a
+ * Tier 2 widget (`metricPress`, then `resolvePress`). Without `detail` a tap
+ * on the card does nothing.
+ */
+export interface MetricDetail {
+  params?: unknown;
+}
+
+/**
+ * Where a card's number comes from: a metric of a capability the manifest
+ * declares. v1: only `health.hourly`, and only one of its declared `metrics`.
+ * The engine resolves it like any query (grant, clamps, preference gates).
+ */
+export interface MetricCapabilitySource {
+  type: "capability";
+  id: "health.hourly";
+  metric: HealthMetric;
+}
+
+/**
+ * A Tier 1 card (PRD timeslice-sheet-widgets.md §6): declared in the
+ * manifest, drawn by the app's renderer families, no extension code.
+ * The widget id is `ext.<extensionId>.<key>`, so a key may not repeat a
+ * `widgets` key. `packages/check` enforces every comment below.
+ */
+export interface TimesliceMetricDefinition {
+  /** Unique among `timesliceMetrics` and `widgets` (`METRIC_KEY`). */
+  key: string;
+  /** 1..24 characters (`METRIC_LABEL_MAX`), English. */
+  label: string;
+  /** One line, 1..120 characters, for edit mode and the catalogue. */
+  description: string;
+  kind: MetricKind;
+  unit?: MetricUnit | LocalizedUnit;
+  source: MetricCapabilitySource;
+  aggregate: MetricAggregate;
+  renderer: MetricRenderer;
+  /** Non-empty, no repeats. */
+  sizes: WidgetSize[];
+  /** A key from the app's icon allow-list. */
+  icon: string;
+  goodDirection?: "up" | "down" | "neutral";
+  /** 1.3.0. Absent: 0 decimals, `half-up`. */
+  precision?: MetricPrecision;
+  /** 1.3.0. A tap opens `detailSheet` with these params. */
+  detail?: MetricDetail;
 }
 
 /**
@@ -423,8 +580,8 @@ export interface ExtensionManifest {
   preferences?: PreferenceDeclaration[];
   widgets: WidgetManifestEntry[];
   detailSheet?: { key: string };
-  /** #1653 Tier 1; shape only in X0, legality rules arrive with the gate (B2). */
-  timesliceMetrics?: Record<string, unknown>[];
+  /** #1653 Tier 1 cards, drawn by the app (typed and checked since 1.3.0). */
+  timesliceMetrics?: TimesliceMetricDefinition[];
   data: DataDeclaration;
   /**
    * `en` is required and is the fallback. Other tables (1.1.0) are keyed by a

@@ -37,6 +37,37 @@ const LOCALE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 export const FETCH_MAX = { maxResponseKb: 512, perHour: 120 } as const;
 
 /**
+ * SDK 1.3.0's Tier 1 rules (`METRIC_LEGALITY`, `METRIC_UNITS`, `UNIT_PAIRS`,
+ * `METRIC_KEY`, the limits), copied so this file keeps no runtime import;
+ * `__tests__` checks they equal the SDK's.
+ */
+export const METRIC_LEGALITY: Record<string, { aggregates: readonly string[]; renderers: readonly string[] }> = {
+  count: { aggregates: ["sum", "count"], renderers: ["stat"] },
+  quantity: { aggregates: ["sum", "count"], renderers: ["stat"] },
+  duration: { aggregates: ["sum", "count"], renderers: ["stat"] },
+  level: { aggregates: ["latest", "mean"], renderers: ["stat"] },
+  range: { aggregates: ["min", "mean", "max"], renderers: ["stat-range"] },
+};
+export const METRIC_UNITS = ["steps", "bpm", "kcal", "min", "h", "ms", "km", "mi", "m", "ft", "floors", "%"];
+export const UNIT_PAIRS = [{ metric: "km", imperial: "mi" }, { metric: "m", imperial: "ft" }];
+export const METRIC_KEY = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
+export const METRIC_LIMITS = { label: 24, description: 120, decimals: 3 } as const;
+const METRIC_ROUNDINGS = ["half-up", "half-even", "floor", "ceil", "trunc"];
+const METRIC_FIELDS = [
+  "key", "label", "description", "kind", "unit", "source", "aggregate", "renderer", "sizes", "icon", "goodDirection", "precision", "detail",
+];
+/** The SDK's press limits (`PRESS_PARAMS_MAX_DEPTH`, `PRESS_PARAMS_MAX_CHARS`), for a card's `detail.params`. */
+export const PRESS_LIMITS = { depth: 4, chars: 1024 } as const;
+/** The first SDK contract with `detail`, `precision`, a locale-dependent unit and `gates`. */
+export const TIER1_PREFS_SDK = "1.3.0";
+
+/** The manifest's top-level keys (the JSON Schema's `properties`, `additionalProperties: false`). */
+export const MANIFEST_KEYS = [
+  "contractVersion", "id", "name", "summary", "icon", "version", "author", "engine", "platforms", "flag", "capabilities",
+  "preferences", "widgets", "detailSheet", "timesliceMetrics", "data", "locales",
+];
+
+/**
  * The SDK's `hostProblem`, `isCleanPath` and `pathWithin`, copied so this file
  * keeps no runtime import; `__tests__` checks they agree case by case.
  */
@@ -218,6 +249,168 @@ function duplicateGrantFindings(hosts: unknown[], at: string): Finding[] {
   return out;
 }
 
+/** Plain JSON (as the SDK's `jsonCopy` accepts it), nesting at most `maxDepth` levels: the value itself is level 1. */
+function plainJson(v: unknown, maxDepth: number, depth = 0): boolean {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (typeof v !== "object" || depth >= maxDepth) return false;
+  if (Array.isArray(v)) return v.every((x) => plainJson(x, maxDepth, depth + 1));
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.values(v).every((x) => plainJson(x, maxDepth, depth + 1));
+}
+
+/** The lowest SDK version a `^x.y.z`, `~x.y.z` or exact range accepts, as [major, minor, patch]; null when unparseable. */
+function rangeFloor(range: unknown): number[] | null {
+  const m = typeof range === "string" ? /^[\^~]?(\d+)\.(\d+)\.(\d+)$/.exec(range) : null;
+  return m ? m.slice(1).map(Number) : null;
+}
+const atLeast = (v: number[], min: string): boolean => {
+  const w = min.split(".").map(Number);
+  const i = [0, 1, 2].find((k) => v[k] !== w[k]);
+  return i === undefined || v[i]! > w[i]!;
+};
+
+const unknownKeys = (o: Obj, allowed: readonly string[], at: string, what: string): Finding[] =>
+  Object.keys(o).filter((k) => !allowed.includes(k)).map((k) => ({ code: "manifest-unknown-key", message: `${what}: unknown key "${k}"`, path: at }));
+
+/**
+ * The Tier 1 cards (SDK 1.3.0, PRD timeslice-sheet-widgets.md §6): shape,
+ * legality, the source inside the declared scope, the unit, precision and
+ * `detail`. Returns whether a 1.3.0-only field is used, for the engine floor.
+ */
+function metricFindings(m: Obj, caps: Map<string, Obj>, widgetKeys: Set<string>, hasDetailSheet: boolean): { out: Finding[]; uses13: boolean } {
+  const out: Finding[] = [];
+  let uses13 = false;
+  if (m.timesliceMetrics === undefined) return { out, uses13 };
+  if (!arr(m.timesliceMetrics)) return { out: [{ code: "metric-invalid", message: "timesliceMetrics must be an array", path: "timesliceMetrics" }], uses13 };
+  const keys = new Set<string>();
+  m.timesliceMetrics.forEach((c, i) => {
+    const at = `timesliceMetrics[${i}]`;
+    const add = (code: string, message: string) => out.push({ code, message, path: at });
+    if (!isObj(c)) return add("metric-invalid", "a card must be an object");
+    for (const k of Object.keys(c)) if (!METRIC_FIELDS.includes(k)) add("metric-invalid", `unknown key "${k}"`);
+    if (!str(c.key) || !METRIC_KEY.test(c.key)) add("metric-invalid", "key must be 1..64 letters, digits, '.', '_' or '-', starting with a letter");
+    else {
+      if (keys.has(c.key)) add("metric-invalid", `key "${c.key}" repeated`);
+      if (widgetKeys.has(c.key)) add("metric-invalid", `key "${c.key}" is also a widget key: both become ext.<id>.${c.key}`);
+      keys.add(c.key);
+    }
+    if (!str(c.label) || c.label.length > METRIC_LIMITS.label) add("metric-invalid", `label must be 1..${METRIC_LIMITS.label} characters`);
+    if (!str(c.description) || c.description.length > METRIC_LIMITS.description) add("metric-invalid", `description must be 1..${METRIC_LIMITS.description} characters`);
+    if (!str(c.icon)) add("metric-invalid", "icon must be a non-empty string");
+    const sizes = arr(c.sizes) ? c.sizes : [];
+    if (sizes.length === 0 || !sizes.every((x) => SIZES.includes(x as string)) || new Set(sizes).size !== sizes.length) {
+      add("metric-invalid", "sizes must be a non-empty list of distinct square, half, flow");
+    }
+    if (c.goodDirection !== undefined && !["up", "down", "neutral"].includes(c.goodDirection as string)) add("metric-invalid", "goodDirection must be up, down or neutral");
+    // Legality: kind decides aggregate and renderer.
+    const legal = typeof c.kind === "string" && Object.prototype.hasOwnProperty.call(METRIC_LEGALITY, c.kind) ? METRIC_LEGALITY[c.kind] : undefined;
+    if (!legal) add("metric-illegal", `kind must be one of ${Object.keys(METRIC_LEGALITY).join(", ")}`);
+    else {
+      if (!legal.aggregates.includes(c.aggregate as string)) add("metric-illegal", `aggregate "${String(c.aggregate)}" is not legal for kind ${String(c.kind)} (${legal.aggregates.join(", ")})`);
+      if (!legal.renderers.includes(c.renderer as string)) add("metric-illegal", `renderer "${String(c.renderer)}" is not legal for kind ${String(c.kind)} (${legal.renderers.join(", ")})`);
+    }
+    // Source: a declared capability with metrics, and a metric its scope lists.
+    const src = c.source;
+    if (!isObj(src) || src.type !== "capability" || Object.keys(src).some((k) => !["type", "id", "metric"].includes(k))) {
+      add("metric-outside-scope", 'source must be { type: "capability", id, metric }');
+    } else if (src.id !== "health.hourly") {
+      add("metric-outside-scope", `source.id "${String(src.id)}" has no metrics: only health.hourly can feed a card`);
+    } else {
+      const capReq = caps.get("health.hourly");
+      const scope = capReq && isObj(capReq.scope) ? capReq.scope : undefined;
+      if (!scope) add("metric-outside-scope", "source.id health.hourly is not declared in capabilities");
+      else if (!(arr(scope.metrics) && scope.metrics.includes(src.metric))) {
+        add("metric-outside-scope", `source.metric "${String(src.metric)}" is not in the declared health.hourly metrics`);
+      }
+    }
+    // Unit: absent, one of the list, or a known metric/imperial pair.
+    if (c.unit !== undefined) {
+      if (isObj(c.unit)) {
+        uses13 = true;
+        const u = c.unit;
+        const pair = Object.keys(u).length === 2 && UNIT_PAIRS.some((p) => p.metric === u.metric && p.imperial === u.imperial);
+        if (!pair) add("metric-unit-invalid", `a locale-dependent unit must be one of ${UNIT_PAIRS.map((p) => `{ metric: "${p.metric}", imperial: "${p.imperial}" }`).join(", ")}`);
+      } else if (!METRIC_UNITS.includes(c.unit as string)) add("metric-unit-invalid", `unit "${String(c.unit)}" is not in the unit list (${METRIC_UNITS.join(", ")})`);
+    }
+    // Precision (1.3.0).
+    if (c.precision !== undefined) {
+      uses13 = true;
+      const p = c.precision;
+      const digits = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= METRIC_LIMITS.decimals;
+      const ok = isObj(p) && Object.keys(p).every((k) => ["decimals", "decimalsBelowOne", "rounding"].includes(k)) && digits(p.decimals) &&
+        (p.decimalsBelowOne === undefined || digits(p.decimalsBelowOne)) && (p.rounding === undefined || METRIC_ROUNDINGS.includes(p.rounding as string));
+      if (!ok) add("metric-invalid", `precision must be { decimals: 0..${METRIC_LIMITS.decimals}, decimalsBelowOne?: 0..${METRIC_LIMITS.decimals}, rounding?: ${METRIC_ROUNDINGS.join(" | ")} }`);
+    }
+    // Detail (1.3.0): needs the sheet; params are a press's params.
+    if (c.detail !== undefined) {
+      uses13 = true;
+      const d = c.detail;
+      if (!isObj(d) || Object.keys(d).some((k) => k !== "params")) add("metric-detail-invalid", "detail must be { params? }");
+      else if (d.params !== undefined && (!plainJson(d.params, PRESS_LIMITS.depth) || JSON.stringify(d.params).length > PRESS_LIMITS.chars)) {
+        add("metric-detail-invalid", `detail.params must be plain JSON, at most ${PRESS_LIMITS.depth} levels deep and ${PRESS_LIMITS.chars} characters`);
+      }
+      if (!hasDetailSheet) add("metric-detail-invalid", "detail needs manifest.detailSheet");
+    }
+  });
+  return { out, uses13 };
+}
+
+/** Preferences: shape, unique keys, a known and acyclic `dependsOn`, and (SDK 1.3.0) `gates` naming declared targets. */
+function preferenceFindings(m: Obj, caps: Map<string, Obj>, widgetKeys: Set<string>): { out: Finding[]; uses13: boolean } {
+  const out: Finding[] = [];
+  let uses13 = false;
+  if (m.preferences === undefined) return { out, uses13 };
+  if (!arr(m.preferences)) return { out: [{ code: "manifest-malformed", message: "preferences must be an array", path: "preferences" }], uses13 };
+  const prefs = m.preferences;
+  const keys = prefs.map((p) => (isObj(p) ? p.key : undefined));
+  const parent = new Map<unknown, unknown>(prefs.filter(isObj).map((p) => [p.key, p.dependsOn]));
+  const health = caps.get("health.hourly");
+  const metrics = health && isObj(health.scope) && arr(health.scope.metrics) ? health.scope.metrics : [];
+  const cardKeys = arr(m.timesliceMetrics) ? m.timesliceMetrics.filter(isObj).map((c) => c.key) : [];
+  prefs.forEach((p, i) => {
+    const at = `preferences[${i}]`;
+    const add = (code: string, message: string) => out.push({ code, message, path: at });
+    const ok = isObj(p) && str(p.key) && p.type === "boolean" && typeof p.default === "boolean" && str(p.labelKey) &&
+      (p.dependsOn === undefined || (keys.includes(p.dependsOn) && p.dependsOn !== p.key));
+    if (!ok) add("manifest-malformed", "preference needs key, boolean type and default, labelKey, and a known dependsOn");
+    if (!isObj(p)) return;
+    out.push(...unknownKeys(p, ["key", "type", "default", "labelKey", "dependsOn", "gates"], at, "preference"));
+    if (str(p.key) && keys.indexOf(p.key) !== i) add("manifest-malformed", `preference key "${p.key}" repeated`);
+    // dependsOn must not loop back (a -> b -> a).
+    const seen = new Set<unknown>();
+    for (let k = p.dependsOn; k !== undefined && !seen.has(k); k = parent.get(k)) {
+      if (k === p.key && p.dependsOn !== p.key) {
+        add("manifest-malformed", `dependsOn of "${String(p.key)}" loops back to itself`);
+        break;
+      }
+      seen.add(k);
+    }
+    if (p.gates === undefined) return;
+    uses13 = true;
+    if (!arr(p.gates) || p.gates.length === 0) return add("preference-gate-invalid", "gates must be a non-empty list");
+    const targets = new Set<string>();
+    p.gates.forEach((g, j) => {
+      const where = `${at}.gates[${j}]`;
+      const kind = isObj(g) && Object.keys(g).length === 1 ? Object.keys(g)[0] : undefined;
+      if (!isObj(g) || !kind || !["metric", "widget", "card"].includes(kind) || !str(g[kind])) {
+        return out.push({ code: "preference-gate-invalid", message: "each gate is exactly one of { metric }, { widget }, { card }", path: where });
+      }
+      const target = g[kind] as string;
+      const id = `${kind}:${target}`;
+      if (targets.has(id)) out.push({ code: "preference-gate-invalid", message: `${kind} "${target}" gated twice`, path: where });
+      targets.add(id);
+      const known = kind === "metric" ? metrics.includes(target) : kind === "widget" ? widgetKeys.has(target) : cardKeys.includes(target);
+      if (!known) {
+        const what = kind === "metric" ? "a metric of the declared health.hourly scope" : kind === "widget" ? "a widget key" : "a timesliceMetrics key";
+        out.push({ code: "preference-gate-unknown", message: `gate ${kind} "${target}" is not ${what}`, path: where });
+      }
+    });
+  });
+  return { out, uses13 };
+}
+
 export interface ValidateOptions {
   /**
    * The provider registry to check `auth.oauth` and `network.fetch` against:
@@ -316,6 +509,11 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
   }
 
   if (m.auth !== undefined) add("manifest-malformed", 'declare OAuth as the capability "auth.oauth" in capabilities, not as a top-level auth field', "auth");
+  // The JSON Schema's additionalProperties: false, at the top and in the closed objects (SDK 1.3.0).
+  for (const k of Object.keys(m)) if (k !== "auth" && !MANIFEST_KEYS.includes(k)) add("manifest-unknown-key", `unknown top-level key "${k}"`, k);
+  if (isObj(author)) out.push(...unknownKeys(author, ["name", "kind", "url"], "author", "author"));
+  if (isObj(m.engine)) out.push(...unknownKeys(m.engine, ["sdk"], "engine", "engine"));
+  if (isObj(m.detailSheet)) out.push(...unknownKeys(m.detailSheet, ["key"], "detailSheet", "detailSheet"));
   const declared = new Set<string>();
   if (!arr(m.capabilities)) add("manifest-malformed", "capabilities must be an array", "capabilities");
   else {
@@ -323,6 +521,7 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
       const at = `capabilities[${i}]`;
       if (!isObj(c) || !str(c.id)) return add("manifest-malformed", "capability needs an id", at);
       if (!(c.id in CAPABILITIES)) return add("capability-unknown", `unknown capability "${c.id}"`, at);
+      out.push(...unknownKeys(c, ["id", "scope", "reason", "optional"], at, "capability"));
       if (declared.has(c.id)) add("manifest-malformed", `capability "${c.id}" declared twice`, at);
       declared.add(c.id);
       if (!str(c.reason) || c.reason.length > 120) add("manifest-malformed", "reason must be 1..120 characters", at);
@@ -354,6 +553,7 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
     m.widgets.forEach((w, i) => {
       const at = `widgets[${i}]`;
       if (!isObj(w) || !str(w.key)) return add("manifest-malformed", "widget needs a key", at);
+      out.push(...unknownKeys(w, ["key", "titleKey", "descriptionKey", "sizes", "defaultSize", "requires", "hasDetail"], at, "widget"));
       if (keys.has(w.key)) add("manifest-malformed", `widget key "${w.key}" repeated`, at);
       keys.add(w.key);
       const sizes = arr(w.sizes) ? w.sizes : [];
@@ -365,14 +565,15 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
     });
   }
 
-  if (m.preferences !== undefined) {
-    const prefs = arr(m.preferences) ? m.preferences : [];
-    const keys = prefs.map((p) => (isObj(p) ? p.key : undefined));
-    prefs.forEach((p, i) => {
-      const ok = isObj(p) && str(p.key) && p.type === "boolean" && typeof p.default === "boolean" && str(p.labelKey) &&
-        (p.dependsOn === undefined || (keys.includes(p.dependsOn) && p.dependsOn !== p.key));
-      if (!ok) add("manifest-malformed", "preference needs key, boolean type and default, labelKey, and a known dependsOn", `preferences[${i}]`);
-    });
+  const caps = capsOf(m);
+  const widgetKeys = new Set(arr(m.widgets) ? m.widgets.filter(isObj).map((w) => w.key).filter(str) : []);
+  const prefs = preferenceFindings(m, caps, widgetKeys);
+  const cards = metricFindings(m, caps, widgetKeys, hasDetail);
+  out.push(...prefs.out, ...cards.out);
+  // A 1.3.0 field on an older engine would be ignored (a toggle that does nothing, a card that never opens): refuse a lower floor.
+  const floor = rangeFloor(sdk);
+  if ((prefs.uses13 || cards.uses13) && floor && !atLeast(floor, TIER1_PREFS_SDK)) {
+    add("engine-too-old", `gates, detail, precision and a locale-dependent unit need engine.sdk ^${TIER1_PREFS_SDK} or later`, "engine.sdk");
   }
 
   const items = isObj(m.data) && arr(m.data.items) ? m.data.items : undefined;
@@ -385,7 +586,7 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
       if (!arr(it.appPrivacy) || it.appPrivacy.length > 0) add("data-not-device-only", "appPrivacy must be [] for device-only items", at);
     });
   }
-  if (arr(m.capabilities)) out.push(...providerFindings(m, capsOf(m), options.providers ?? {}));
+  if (arr(m.capabilities)) out.push(...providerFindings(m, caps, options.providers ?? {}));
   return out;
 }
 

@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["src", "__tests__", "fixtures/day-peek", "fixtures/day-agenda", "fixtures/strava-peek"]
+  "include": ["src", "__tests__", "fixtures/day-peek", "fixtures/day-agenda", "fixtures/strava-peek", "fixtures/hour-health"]
 }

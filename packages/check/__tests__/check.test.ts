@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import * as sdk from "@cadence-day/extensions-sdk";
 import { CAPABILITY_MAX_DAYS, OAUTH_PROVIDERS, SDK_VERSION } from "@cadence-day/extensions-sdk";
 import {
   capabilityWidenings, checkPackage, checkPackageJson, scanSources, sdkSatisfies, validateManifest, windowWidens, CAPABILITY_IDS,
+  MANIFEST_KEYS, METRIC_KEY, METRIC_LEGALITY, METRIC_LIMITS, METRIC_UNITS, PRESS_LIMITS, TIER1_PREFS_SDK, UNIT_PAIRS,
 } from "../src/index";
 
 const FIXTURES = join(__dirname, "../../testing/fixtures");
@@ -17,6 +19,13 @@ const PROVIDER = json(join(FIXTURES, "strava-peek", "manifest.json"));
 /** The strava-peek fixture manifest, changed by `edit`. */
 const provider = (edit: (m: any) => void = () => {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
   const m = JSON.parse(JSON.stringify(PROVIDER));
+  edit(m);
+  return m;
+};
+const TIER1 = json(join(FIXTURES, "hour-health", "manifest.json"));
+/** The hour-health fixture manifest (SDK 1.3.0: cards, gates, detail, precision, a unit pair), changed by `edit`. */
+const tier1 = (edit: (m: any) => void = () => {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const m = JSON.parse(JSON.stringify(TIER1));
   edit(m);
   return m;
 };
@@ -53,6 +62,9 @@ describe("fixture extensions (ported from the app gate test)", () => {
   });
   it("a well-formed SDK 1.2.0 provider extension (auth.oauth, network.fetch, the token item) passes", () => {
     expect(checkPackage(loadPackage(join(FIXTURES, "strava-peek")))).toEqual([]);
+  });
+  it("a well-formed SDK 1.3.0 extension (Tier 1 cards with detail, precision and a unit pair; gates) passes", () => {
+    expect(checkPackage(loadPackage(join(FIXTURES, "hour-health")))).toEqual([]);
   });
   const bad = readdirSync(FIXTURES).filter((n) => n.startsWith("bad-"));
   it("has a bad fixture for each refusal the PRD names", () => {
@@ -119,6 +131,15 @@ describe("every rule has a failing case", () => {
     ["fetch-with-sensor-data", "network.fetch beside calendar.events (rule 3)", () => provider((m) => { m.capabilities.push({ id: "calendar.events", scope: { fields: ["time"], window: { kind: "fragment" } }, reason: "x" }); })],
     ["provider-platform", "a provider extension on web (rule 5)", () => provider((m) => { m.platforms = ["ios", "web"]; })],
     ["oauth-token-undeclared", "no Keychain token item", () => provider((m) => { m.data.items = m.data.items.slice(1); })],
+    ["manifest-unknown-key", "an unknown top-level key", () => ({ ...clone(), permissions: ["camera"] })],
+    ["engine-too-old", "gates on an engine range below 1.3.0", () => tier1((m) => { m.engine.sdk = "^1.2.0"; })],
+    ["metric-invalid", "a card label over 24 characters", () => tier1((m) => { m.timesliceMetrics[0].label = "x".repeat(25); })],
+    ["metric-illegal", "a count card with a mean aggregate", () => tier1((m) => { m.timesliceMetrics[0].aggregate = "mean"; })],
+    ["metric-outside-scope", "a card on an undeclared metric", () => tier1((m) => { m.timesliceMetrics[0].source.metric = "sleep"; })],
+    ["metric-unit-invalid", "a unit off the list", () => tier1((m) => { m.timesliceMetrics[0].unit = "furlongs"; })],
+    ["metric-detail-invalid", "detail without a detail sheet", () => tier1((m) => { delete m.detailSheet; m.widgets[0].hasDetail = false; })],
+    ["preference-gate-invalid", "a gate naming two targets", () => tier1((m) => { m.preferences[0].gates = [{ metric: "steps", card: "steps" }]; })],
+    ["preference-gate-unknown", "a gate on an undeclared widget", () => tier1((m) => { m.preferences[3].gates = [{ widget: "map" }]; })],
   ];
   it.each(manifestCases)("%s: %s", (code, _name, make) => {
     expect(codes(validateManifest(make(), SDK_VERSION, { providers: OAUTH_PROVIDERS }))).toContain(code);
@@ -158,7 +179,7 @@ describe("every rule has a failing case", () => {
 
   it("the table covers every code the checker source can emit", () => {
     const src = readFileSync(join(__dirname, "../src/index.ts"), "utf8");
-    const emitted = new Set([...src.matchAll(/"((?:manifest|engine|capability|scope|widget|data|import|dynamic|network|banned|runtime|host|provider|oauth|fetch)-[a-z-]+)"/g)].map((m) => m[1]));
+    const emitted = new Set([...src.matchAll(/"((?:manifest|engine|capability|scope|widget|data|import|dynamic|network|banned|runtime|host|provider|oauth|fetch|metric|preference)-[a-z-]+)"/g)].map((m) => m[1]));
     const covered = new Set([...manifestCases.map((c) => c[0]), ...sourceCases.map((c) => c[0]), "runtime-dependency"]);
     expect([...emitted].filter((c) => !covered.has(c))).toEqual([]);
   });
@@ -440,5 +461,208 @@ describe("capability diff for provider capabilities (PRD §11.1 widening, §12.1
     expect(what(fetchCap([both]), fetchCap([{ ...H, pathPrefix: "/api/v3/athlete/" }], { maxResponseKb: 64, perHour: 10 }))).toEqual([]);
     expect(what(fetchCap([{ ...H, methods: ["POST"] }]), fetchCap([{ ...H, methods: ["POST"], graphql: "query-only" }]))).toEqual([]);
     expect(what(fetchCap([H]), fetchCap([]))).toEqual([]);
+  });
+});
+
+describe("unknown keys (SDK 1.3.0: the checker matches the schema's additionalProperties: false)", () => {
+  const unknown = (m: unknown) => validateManifest(m, SDK_VERSION).filter((f) => f.code === "manifest-unknown-key");
+  it("refuses unknown keys at the top and in author, engine, capabilities, widgets, detailSheet and preferences", () => {
+    expect(unknown({ ...clone(), extra: 1 })).toEqual([{ code: "manifest-unknown-key", message: 'unknown top-level key "extra"', path: "extra" }]);
+    const cases: ((m: any) => void)[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
+      (m) => { m.author.email = "x"; },
+      (m) => { m.engine.node = ">=22"; },
+      (m) => { m.capabilities[0].why = "x"; },
+      (m) => { m.widgets[0].component = "X"; },
+      (m) => { m.detailSheet.title = "x"; },
+      (m) => { m.preferences[0].hidden = true; },
+    ];
+    for (const edit of cases) expect(unknown(tier1(edit))).toHaveLength(1);
+  });
+  it("keeps its own message for a top-level auth field, without a second finding", () => {
+    expect(codes(validateManifest({ ...clone(), auth: {} }, SDK_VERSION))).toEqual(["manifest-malformed"]);
+  });
+  it("the list equals the JSON Schema's top-level properties", () => {
+    const schema = json(join(SDK_DIR, "manifest.schema.json"));
+    expect([...MANIFEST_KEYS].sort()).toEqual(Object.keys(schema.properties).sort());
+    expect(schema.additionalProperties).toBe(false);
+  });
+});
+
+describe("timesliceMetrics (SDK 1.3.0: typed and validated)", () => {
+  const mcodes = (edit: (m: any) => void) => codes(validateManifest(tier1(edit), SDK_VERSION)); // eslint-disable-line @typescript-eslint/no-explicit-any
+  it("accepts every legal kind, aggregate and renderer, and no card at all", () => {
+    for (const [kind, legal] of Object.entries(METRIC_LEGALITY)) {
+      for (const aggregate of legal.aggregates) {
+        for (const renderer of legal.renderers) {
+          expect(mcodes((m) => Object.assign(m.timesliceMetrics[0], { kind, aggregate, renderer })), `${kind} ${aggregate} ${renderer}`).toEqual([]);
+        }
+      }
+    }
+    expect(mcodes((m) => { delete m.timesliceMetrics; m.preferences.splice(2, 1); })).toEqual([]);
+  });
+  it.each([
+    ["an unknown kind", (m: any) => { m.timesliceMetrics[0].kind = "state"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an events kind", (m: any) => { Object.assign(m.timesliceMetrics[0], { kind: "events", aggregate: "count", renderer: "event-list" }); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a level card with a sum", (m: any) => { Object.assign(m.timesliceMetrics[0], { kind: "level", aggregate: "sum" }); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a range card drawn as stat", (m: any) => { m.timesliceMetrics[1].renderer = "stat"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a count card drawn as stat-range", (m: any) => { m.timesliceMetrics[0].renderer = "stat-range"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+  ])("metric-illegal: %s", (_name, edit) => {
+    expect(mcodes(edit)).toContain("metric-illegal");
+  });
+  it.each([
+    ["a source metric the scope does not list", (m: any) => { m.timesliceMetrics[0].source.metric = "sleep"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a source capability without metrics", (m: any) => { m.timesliceMetrics[0].source.id = "calendar.events"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["health.hourly not declared", (m: any) => { m.capabilities[0].id = "location.segments"; m.capabilities[0].scope = { precision: "place", window: { kind: "fragment" } }; m.widgets[0].requires = ["location.segments"]; m.preferences = m.preferences.slice(2, 4); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a bucket source", (m: any) => { m.timesliceMetrics[0].source = { type: "bucket", table: "counts", field: "steps" }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a device store source", (m: any) => { m.timesliceMetrics[0].source = { type: "device", store: "health_samples", metric: "steps" }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an extra source key", (m: any) => { m.timesliceMetrics[0].source.table = "x"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+  ])("metric-outside-scope: %s", (_name, edit) => {
+    expect(mcodes(edit)).toContain("metric-outside-scope");
+  });
+  it("an optional health.hourly still feeds cards (they are absent until granted)", () => {
+    expect(mcodes((m) => { m.capabilities[0].optional = true; })).toEqual([]);
+  });
+  it.each([
+    ["a unit off the list", "furlongs"],
+    ["a pair the list does not know", { metric: "kcal", imperial: "mi" }],
+    ["a pair the wrong way round", { metric: "mi", imperial: "km" }],
+    ["a pair with an extra key", { metric: "km", imperial: "mi", nautical: "nmi" }],
+    ["a pair missing a side", { metric: "km" }],
+  ])("metric-unit-invalid: %s", (_name, unit) => {
+    expect(mcodes((m) => { m.timesliceMetrics[2].unit = unit; })).toContain("metric-unit-invalid");
+  });
+  it("accepts every unit on the list, no unit, and both pairs", () => {
+    for (const unit of [...METRIC_UNITS, ...UNIT_PAIRS]) expect(mcodes((m) => { m.timesliceMetrics[2].unit = unit; })).toEqual([]);
+    expect(mcodes((m) => { delete m.timesliceMetrics[2].unit; })).toEqual([]);
+  });
+  it.each([
+    ["a label over 24", (m: any) => { m.timesliceMetrics[0].label = "x".repeat(25); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an empty label", (m: any) => { m.timesliceMetrics[0].label = ""; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a description over 120", (m: any) => { m.timesliceMetrics[0].description = "x".repeat(121); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["no icon", (m: any) => { delete m.timesliceMetrics[0].icon; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a repeated key", (m: any) => { m.timesliceMetrics[1].key = "steps"; m.timesliceMetrics[1].detail.params.metric = "steps"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a key that is also a widget key", (m: any) => { m.timesliceMetrics[2].key = "summary"; m.preferences[2].gates = [{ card: "summary" }]; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a key with a space", (m: any) => { m.timesliceMetrics[2].key = "my card"; m.preferences[2].gates = [{ card: "my card" }]; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["no sizes", (m: any) => { m.timesliceMetrics[0].sizes = []; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a repeated size", (m: any) => { m.timesliceMetrics[0].sizes = ["square", "square"]; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown size", (m: any) => { m.timesliceMetrics[0].sizes = ["huge"]; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown goodDirection", (m: any) => { m.timesliceMetrics[0].goodDirection = "sideways"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown card key", (m: any) => { m.timesliceMetrics[0].textField = "title"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a card that is not an object", (m: any) => { m.timesliceMetrics.push("steps"); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["precision with 4 decimals", (m: any) => { m.timesliceMetrics[2].precision = { decimals: 4 }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["precision without decimals", (m: any) => { m.timesliceMetrics[2].precision = { decimalsBelowOne: 2 }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["precision with a fractional decimalsBelowOne", (m: any) => { m.timesliceMetrics[2].precision = { decimals: 1, decimalsBelowOne: 1.5 }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown rounding", (m: any) => { m.timesliceMetrics[2].precision = { decimals: 1, rounding: "bankers" }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown precision key", (m: any) => { m.timesliceMetrics[2].precision = { decimals: 1, locale: "fr" }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+  ])("metric-invalid: %s", (_name, edit) => {
+    expect(mcodes(edit)).toContain("metric-invalid");
+  });
+  it("timesliceMetrics that is not an array", () => {
+    expect(mcodes((m) => { m.timesliceMetrics = {}; m.preferences.splice(2, 1); })).toEqual(["metric-invalid"]);
+  });
+  it("accepts every rounding rule and decimals 0..3", () => {
+    for (const rounding of ["half-up", "half-even", "floor", "ceil", "trunc"]) {
+      for (const decimals of [0, 1, 2, 3]) expect(mcodes((m) => { m.timesliceMetrics[2].precision = { decimals, decimalsBelowOne: 3, rounding }; })).toEqual([]);
+    }
+  });
+  it.each([
+    ["no detail sheet", (m: any) => { delete m.detailSheet; m.widgets[0].hasDetail = false; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["an unknown detail key", (m: any) => { m.timesliceMetrics[0].detail.sheet = "week"; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["params nested 5 deep", (m: any) => { m.timesliceMetrics[0].detail.params = { a: { b: { c: { d: {} } } } }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["params over 1024 characters", (m: any) => { m.timesliceMetrics[0].detail.params = { s: "x".repeat(PRESS_LIMITS.chars) }; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ["a detail that is not an object", (m: any) => { m.timesliceMetrics[0].detail = true; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+  ])("metric-detail-invalid: %s", (_name, edit) => {
+    expect(mcodes(edit)).toContain("metric-detail-invalid");
+  });
+  it("accepts a detail without params, and params 4 levels deep", () => {
+    expect(mcodes((m) => { m.timesliceMetrics[0].detail = {}; })).toEqual([]);
+    expect(mcodes((m) => { m.timesliceMetrics[0].detail.params = { a: { b: { c: 1 } } }; })).toEqual([]);
+  });
+  it("detail, precision and a unit pair each need engine.sdk 1.3.0 or later", () => {
+    const old = (edit: (m: any) => void) => mcodes((m) => { m.preferences.forEach((p: any) => delete p.gates); edit(m); m.engine.sdk = "^1.2.0"; }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(old(() => {})).toEqual(["engine-too-old"]);
+    const strip = (m: any) => { for (const c of m.timesliceMetrics) { delete c.detail; delete c.precision; c.unit = "km"; } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(old(strip)).toEqual([]);
+    expect(old((m) => { strip(m); m.timesliceMetrics[0].detail = {}; })).toEqual(["engine-too-old"]);
+    expect(old((m) => { strip(m); m.timesliceMetrics[0].precision = { decimals: 1 }; })).toEqual(["engine-too-old"]);
+    expect(old((m) => { strip(m); m.timesliceMetrics[0].unit = { metric: "km", imperial: "mi" }; })).toEqual(["engine-too-old"]);
+    for (const range of ["^1.3.0", "~1.3.2", "1.4.0", "^1.10.0"]) expect(mcodes((m) => { m.engine.sdk = range; }).filter((c) => c === "engine-too-old")).toEqual([]);
+  });
+  it("Health's 1.1.0-era cards (no 1.3.0 field) stay valid on ^1.1.0", () => {
+    expect(mcodes((m) => {
+      m.engine.sdk = "^1.1.0";
+      m.preferences = [];
+      for (const c of m.timesliceMetrics) { delete c.detail; delete c.precision; c.unit = "km"; }
+    })).toEqual([]);
+  });
+});
+
+describe("preferences (SDK 1.3.0: gates, unique keys, no dependsOn loop)", () => {
+  const pcodes13 = (edit: (m: any) => void) => codes(validateManifest(tier1(edit), SDK_VERSION)); // eslint-disable-line @typescript-eslint/no-explicit-any
+  it("accepts a metric, a widget and a card gate, several per preference", () => {
+    expect(pcodes13((m) => { m.preferences[0].gates = [{ metric: "steps" }, { card: "steps" }, { widget: "summary" }]; })).toEqual([]);
+  });
+  it.each([
+    ["a metric outside the declared scope", [{ metric: "sleep" }]],
+    ["a metric that is not in the catalogue", [{ metric: "mood" }]],
+    ["an undeclared widget", [{ widget: "map" }]],
+    ["an undeclared card", [{ card: "sleep" }]],
+  ])("preference-gate-unknown: %s", (_name, gates) => {
+    expect(pcodes13((m) => { m.preferences[0].gates = gates; })).toContain("preference-gate-unknown");
+  });
+  it("a metric gate needs health.hourly declared", () => {
+    expect(codes(validateManifest({ ...clone(), preferences: [{ key: "a", type: "boolean", default: true, labelKey: "x", gates: [{ metric: "steps" }] }] }, SDK_VERSION)))
+      .toEqual(expect.arrayContaining(["preference-gate-unknown"]));
+  });
+  it.each([
+    ["an empty list", []],
+    ["not a list", { metric: "steps" }],
+    ["two targets in one gate", [{ metric: "steps", widget: "summary" }]],
+    ["an unknown target kind", [{ capability: "health.hourly" }]],
+    ["an empty target", [{ card: "" }]],
+    ["the same target twice", [{ metric: "steps" }, { metric: "steps" }]],
+  ])("preference-gate-invalid: %s", (_name, gates) => {
+    expect(pcodes13((m) => { m.preferences[0].gates = gates; })).toContain("preference-gate-invalid");
+  });
+  it("refuses a repeated key and a dependsOn loop", () => {
+    expect(pcodes13((m) => { m.preferences[1].key = "steps"; })).toContain("manifest-malformed");
+    expect(pcodes13((m) => { m.preferences[3].dependsOn = "summaryCount"; })).toContain("manifest-malformed");
+    const loop = validateManifest(tier1((m) => { m.preferences[3].dependsOn = "summaryCount"; }), SDK_VERSION);
+    expect(loop.filter((f) => /loops back/.test(f.message)).map((f) => f.path).sort()).toEqual(["preferences[3]", "preferences[4]"]);
+    expect(pcodes13((m) => { m.preferences[0].dependsOn = "steps"; })).toEqual(["manifest-malformed"]);
+  });
+  it("a preference without gates is plain and needs no 1.3.0 engine", () => {
+    expect(codes(validateManifest({ ...clone(), preferences: [{ key: "a", type: "boolean", default: true, labelKey: "x" }] }, SDK_VERSION))).toEqual([]);
+  });
+  it("gates need engine.sdk 1.3.0 or later", () => {
+    expect(pcodes13((m) => { m.engine.sdk = "^1.0.0"; for (const c of m.timesliceMetrics) { delete c.detail; delete c.precision; c.unit = "km"; } })).toEqual(["engine-too-old"]);
+  });
+});
+
+describe("the checker's copies of the SDK 1.3.0 rules agree with the SDK and the schema", () => {
+  const schema = json(join(SDK_DIR, "manifest.schema.json"));
+  const card = schema.$defs.timesliceMetric;
+  it("legality, units, pairs, key pattern, limits and the press limits", () => {
+    expect(METRIC_LEGALITY).toEqual(sdk.METRIC_LEGALITY);
+    expect(METRIC_UNITS).toEqual([...sdk.METRIC_UNITS]);
+    expect(UNIT_PAIRS).toEqual(sdk.UNIT_PAIRS);
+    expect(METRIC_KEY.source).toBe(sdk.METRIC_KEY.source);
+    expect(METRIC_LIMITS).toEqual({ label: sdk.METRIC_LABEL_MAX, description: sdk.METRIC_DESCRIPTION_MAX, decimals: sdk.METRIC_MAX_DECIMALS });
+    expect(PRESS_LIMITS).toEqual({ depth: sdk.PRESS_PARAMS_MAX_DEPTH, chars: sdk.PRESS_PARAMS_MAX_CHARS });
+    expect(sdkSatisfies(`^${TIER1_PREFS_SDK}`, SDK_VERSION)).toBe(true);
+  });
+  it("the schema's card definition lists the same kinds, aggregates, renderers, units, roundings and fields", () => {
+    expect(card.properties.kind.enum).toEqual(Object.keys(METRIC_LEGALITY));
+    expect([...card.properties.aggregate.enum].sort()).toEqual([...new Set(Object.values(METRIC_LEGALITY).flatMap((l) => l.aggregates))].sort());
+    expect([...card.properties.renderer.enum].sort()).toEqual([...new Set(Object.values(METRIC_LEGALITY).flatMap((l) => l.renderers))].sort());
+    expect(schema.$defs.metricUnit.enum).toEqual(METRIC_UNITS);
+    expect(card.properties.precision.properties.rounding.enum).toEqual([...sdk.METRIC_ROUNDINGS]);
+    expect(card.properties.key.pattern).toBe(METRIC_KEY.source);
+    expect(card.properties.label.maxLength).toBe(METRIC_LIMITS.label);
+    expect(Object.keys(card.properties).sort()).toEqual(Object.keys(TIER1.timesliceMetrics.reduce((a: object, c: object) => ({ ...a, ...c }), { goodDirection: 0, precision: 0, detail: 0, unit: 0 })).sort());
+    // The schema's metric list is the checker's catalogue: all of it is accepted, nothing else is.
+    const scoped = (metrics: string[]) => codes(validateManifest(tier1((m) => { cap(m, "health.hourly").scope.metrics = metrics; }), SDK_VERSION));
+    expect(scoped(schema.$defs.healthMetric.enum)).toEqual([]);
+    expect(scoped([...schema.$defs.healthMetric.enum, "mood"])).toEqual(["scope-invalid"]);
   });
 });

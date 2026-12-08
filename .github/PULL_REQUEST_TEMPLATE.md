@@ -10,7 +10,7 @@
 - [ ] Apache-2.0: my code is mine to contribute, and any new dependency is named below with its licence.
 - [ ] No secret, token, key or real personal data (calendar, health, location) anywhere, fixtures included. Fixtures are synthetic.
 - [ ] The extension imports only `react`, the SDK and its own relative files, and has no runtime dependency beyond the SDK and React peers.
-- [ ] No network, secret, write or native access, and none of `require`, `import()`, `eval`, `Function`, `globalThis`, `window`, `global`, `process`, `fetch`, `XMLHttpRequest`, `WebSocket`.
+- [ ] No secret, write or native access, and none of `require`, `import()`, `eval`, `Function`, `globalThis`, `window`, `global`, `process`, `fetch`, `XMLHttpRequest`, `WebSocket`. No network, except a provider extension's declared `network.fetch` requests, which the engine makes (`auth.oauth`, registry hosts only, iOS only, never beside health, location or calendar).
 - [ ] Every capability, metric and window is declared in `manifest.json` with a reason, and nothing is wider than needed.
 - [ ] A changeset is committed (`npm run changeset`), or the PR is docs or CI only and a maintainer adds `no-changeset`.
 - [ ] Tests run on the fake host, and the checks below pass locally.
