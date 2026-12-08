@@ -3,7 +3,7 @@
 A fake engine host for extension tests: `createFakeHost(definition, options)`
 resolves only declared and granted capabilities, supplies `ui` and `format`,
 and builds the element the real host would render. Synthetic fixtures live in
-`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0; the `bad-*`
+`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0, `hour-map` 1.4.0; the `bad-*`
 fixtures are for `packages/check` tests). Fixtures are not in the npm package.
 
 Since SDK contract 1.1.0 it runs the engine's rules, not just the extension:
@@ -64,6 +64,24 @@ Since SDK 1.3.0 it applies preferences and drives Tier 1 cards
   and the unit `pickUnit` chooses for `measurementSystem` (`"metric"`
   default, `"us"`, `"uk"`).
 - A `lastDays` `detailWindow` ends on the detail day, as in the engine.
+
+Since SDK 1.4.0 it plays the map and the segment fields
+(`fixtures/hour-map` is the example):
+
+- `location.segments` keeps the newest 24 segments the window overlaps, as
+  the engine's query does (`ORDER BY started_at DESC LIMIT 24`), returned
+  oldest first. A `day` window is clamped like the other capabilities.
+- Declared `fields` add `radiusM` (stays), `distanceM` (journeys),
+  `activityId` and `activityColor` (the activity with the most overlap; a
+  tie goes to the smaller id) and the true `startedAt`/`endedAt`. Undeclared
+  fields never appear. `params.activityId` filters only when `activity` is
+  declared. A fixture segment carries them as `radiusM`, `distanceM` and
+  `activities: [{ activityId, color, overlapMs }]`.
+- `measurementSystem` (default `"metric"`) is passed to widgets and the sheet
+  as a prop, and `host.format.distance` writes with it (`createFakeFormat`).
+- `openFullscreenMap` presses go through `resolvePress` with `hasMap` (location
+  declared and granted). Each one is recorded in `host.mapOpens` (`surface`,
+  `params`, the anchor day); from the sheet it closes the sheet first.
 
 The projections mirror cadence-app `extensions/_engine/host/providers/*`.
 

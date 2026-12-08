@@ -2,7 +2,7 @@
   "name": "@cadence-day/ext-location",
   "version": "0.0.0",
   "private": false,
-  "description": "Cadence Location extension: a map of where you were in the hour you logged, and that day's journey, segment by segment.",
+  "description": "Cadence Location extension: a map of where you were during a fragment, and that day's journey, segment by segment.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

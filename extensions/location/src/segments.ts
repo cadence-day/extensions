@@ -1,17 +1,21 @@
-import { CAPABILITY_MAX_DAYS, clampDayOffset as sdkClampDayOffset, startOfLocalDay } from "@cadence-day/extensions-sdk";
+import {
+  CAPABILITY_MAX_DAYS, clampDayOffset as sdkClampDayOffset, startOfLocalDay,
+  type FullscreenMapParams, type MapMarker, type MapRoute, type SwatchValue,
+} from "@cadence-day/extensions-sdk";
 
 /**
- * Pure helpers for the Location extension: reading `location.segments` rows,
- * the map thumbnail's caps (today's `toTimesliceMapData`), and the journey
- * sheet's day, focus and stepping. No I/O and no clock: every function is a
- * function of its arguments.
+ * Pure helpers for the Location extension: reading `location.segments` rows
+ * (SDK 1.4.0 fields), the map thumbnail's caps (today's `toTimesliceMapData`),
+ * what each segment puts on the `Map`, and the journey sheet's day, focus and
+ * stepping. No I/O and no clock: every function is a function of its
+ * arguments.
  */
 
 export interface LatLng {
   latitude: number;
   longitude: number;
 }
-/** What the SDK `Map` primitive takes. */
+/** A point as the SDK `Map` primitive takes it. */
 export interface MapPoint {
   lat: number;
   lng: number;
@@ -23,18 +27,32 @@ export interface Span {
 
 /**
  * One `location.segments` row as the engine hands it over with
- * `precision: "path"`: kind, times cut to the window, the stay's centroid and
- * the capped path. Plain frozen copies; never an id, a geohash or a raw fix.
+ * `precision: "path"` and the fields this manifest declares: kind, times cut
+ * to the window, the segment's own times, the stay's centroid and radius, the
+ * capped path, the stored distance and the attributed activity. Plain frozen
+ * copies; never an id, a geohash or a raw fix.
  */
 export interface SegmentRow {
   kind: "stay" | "journey";
+  /** Cut to the window. */
   startMs: number;
   endMs: number;
+  /** The segment's own start (field `segmentTimes`); `startMs` when absent. */
+  startedAt: number;
+  /** The segment's own end; null while it is open (field `segmentTimes`). */
+  endedAt: number | null;
   centroid: LatLng | null;
   path: LatLng[];
+  /** Stays: the stored radius in metres (field `radius`). */
+  radiusM: number | null;
+  /** Journeys: the stored distance in metres (field `distance`). */
+  distanceM: number | null;
+  /** The attributed activity's colour, as stored (field `activity`). */
+  activityColor: string | null;
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const positive = (v: unknown): number | null => (finite(v) && v > 0 ? v : null);
 const latLng = (v: unknown): LatLng | null => {
   if (!v || typeof v !== "object") return null;
   const { latitude, longitude } = v as Record<string, unknown>;
@@ -52,7 +70,21 @@ export function segmentRows(raw: unknown): SegmentRow[] {
     if (row.kind !== "stay" && row.kind !== "journey") continue;
     if (!finite(row.startMs) || !finite(row.endMs) || row.endMs < row.startMs) continue;
     const path = Array.isArray(row.path) ? row.path.map(latLng).filter((p): p is LatLng => p !== null) : [];
-    out.push({ kind: row.kind, startMs: row.startMs, endMs: row.endMs, centroid: latLng(row.centroid), path });
+    // The true times may only widen the cut span, never contradict it.
+    const startedAt = finite(row.startedAt) && row.startedAt <= row.startMs ? row.startedAt : row.startMs;
+    const endedAt = row.endedAt === null ? null : finite(row.endedAt) && row.endedAt >= row.endMs ? row.endedAt : row.endMs;
+    out.push({
+      kind: row.kind,
+      startMs: row.startMs,
+      endMs: row.endMs,
+      startedAt,
+      endedAt,
+      centroid: latLng(row.centroid),
+      path,
+      radiusM: positive(row.radiusM),
+      distanceM: finite(row.distanceM) && row.distanceM >= 0 ? row.distanceM : null,
+      activityColor: typeof row.activityColor === "string" ? row.activityColor : null,
+    });
   }
   return out.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
 }
@@ -73,12 +105,38 @@ export function distanceM(a: LatLng, b: LatLng): number {
 export const pathLengthM = (path: readonly LatLng[]): number =>
   path.reduce((sum, p, i) => (i === 0 ? 0 : sum + distanceM(path[i - 1]!, p)), 0);
 
+/** A journey's distance: the stored one, else the length of its (capped) path; null for a stay or a pointless journey. */
+export function journeyDistanceM(s: SegmentRow): number | null {
+  if (s.kind !== "journey") return null;
+  if (s.distanceM !== null) return s.distanceM;
+  return s.path.length > 1 ? pathLengthM(s.path) : null;
+}
+
+/** How long a segment lasted, by its own times; an open one up to the end of what the engine returned. */
+export const trueDurationMs = (s: Pick<SegmentRow, "startedAt" | "endedAt" | "endMs">): number => (s.endedAt ?? s.endMs) - s.startedAt;
+
 const toMap = (p: LatLng): MapPoint => ({ lat: p.latitude, lng: p.longitude });
 
-/** What a segment puts on the map: a stay its centroid, a journey its path. Empty when it has nothing drawable. */
-export function segmentPoints(s: SegmentRow): MapPoint[] {
-  if (s.kind === "stay") return s.centroid ? [toMap(s.centroid)] : [];
-  return s.path.map(toMap);
+/** What one segment puts on the map, in `color`. */
+export interface SegmentShapes {
+  markers: MapMarker[];
+  routes: MapRoute[];
+}
+
+/**
+ * A segment on the `Map`, as today's thumbnail draws it: a stay is a marker
+ * at its centroid with its radius (the circle, which the camera fit
+ * includes); a journey is a route along its path with a marker at its end.
+ * Nothing for a stay with no centroid or a journey with no point.
+ */
+export function segmentShapes(s: SegmentRow, color: SwatchValue): SegmentShapes {
+  if (s.kind === "stay") {
+    if (!s.centroid) return { markers: [], routes: [] };
+    return { markers: [{ ...toMap(s.centroid), ...(s.radiusM !== null ? { radiusM: s.radiusM } : {}), color }], routes: [] };
+  }
+  if (s.path.length === 0) return { markers: [], routes: [] };
+  const end = { ...toMap(s.path[s.path.length - 1]!), color };
+  return { markers: [end], routes: s.path.length > 1 ? [{ points: s.path.map(toMap), color }] : [] };
 }
 
 /* ---------- the map widget (today's TimesliceMap thumbnail) ---------- */
@@ -88,57 +146,60 @@ export const MAX_STAYS = 6;
 export const MAX_JOURNEYS = 6;
 
 export interface MapStay {
-  startMs: number;
-  endMs: number;
+  startedAt: number;
+  durationMs: number;
   centroid: LatLng;
+  radiusM: number | null;
 }
 export interface MapJourney {
-  startMs: number;
-  endMs: number;
+  startedAt: number;
   distanceM: number;
   path: LatLng[];
 }
 export interface MapData {
-  /** The longest stays first, at most {@link MAX_STAYS}. */
+  /** The longest stays first (by their own times), at most {@link MAX_STAYS}. */
   stays: MapStay[];
-  /** The longest journeys first, at most {@link MAX_JOURNEYS}. */
+  /** The longest journeys first (by stored distance), at most {@link MAX_JOURNEYS}. */
   journeys: MapJourney[];
-  /** What `ui.Map` draws: the kept stays' centroids and journeys' paths, in time order. */
-  points: MapPoint[];
+  /** What `ui.Map` draws: each stay's marker and circle, each journey's route and end marker, in the fragment's activity colour. */
+  markers: MapMarker[];
+  routes: MapRoute[];
 }
 
 /**
- * The hour's map, as today's `toTimesliceMapData` builds it: stays ranked by
- * how long they lasted, journeys by distance, each capped at 6. A stay with
- * no centroid and a journey with no point are dropped. Null when nothing is
- * left to draw: the widget is then absent, not an empty map.
+ * The fragment's map, as today's `toTimesliceMapData` builds it: stays
+ * ranked by how long they lasted (their own start and end, not the part
+ * inside the hour), journeys by stored distance, each capped at 6. A stay
+ * with no centroid and a journey with no point are dropped. Every shape is
+ * in the `activity` token, the fragment's activity colour, as today. Null
+ * when nothing is left to draw: the widget is then absent, not an empty map.
  */
 export function mapForHour(raw: unknown, fragment: Span): MapData | null {
   const rows = segmentRows(raw).filter((s) => overlaps(s, fragment));
-  const stays = rows
+  const stayRows = rows
     .filter((s): s is SegmentRow & { centroid: LatLng } => s.kind === "stay" && s.centroid !== null)
-    .map((s) => ({ startMs: s.startMs, endMs: s.endMs, centroid: s.centroid }))
-    .sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs) || a.startMs - b.startMs)
+    .sort((a, b) => trueDurationMs(b) - trueDurationMs(a) || a.startedAt - b.startedAt)
     .slice(0, MAX_STAYS);
-  const journeys = rows
+  const journeyRows = rows
     .filter((s) => s.kind === "journey" && s.path.length > 0)
-    .map((s) => ({ startMs: s.startMs, endMs: s.endMs, distanceM: pathLengthM(s.path), path: s.path }))
-    .sort((a, b) => b.distanceM - a.distanceM || a.startMs - b.startMs)
+    .sort((a, b) => (journeyDistanceM(b) ?? 0) - (journeyDistanceM(a) ?? 0) || a.startedAt - b.startedAt)
     .slice(0, MAX_JOURNEYS);
-  if (stays.length === 0 && journeys.length === 0) return null;
-  const drawn = [
-    ...stays.map((s) => ({ startMs: s.startMs, points: [toMap(s.centroid)] })),
-    ...journeys.map((j) => ({ startMs: j.startMs, points: j.path.map(toMap) })),
-  ].sort((a, b) => a.startMs - b.startMs);
-  return { stays, journeys, points: drawn.flatMap((d) => d.points) };
+  if (stayRows.length === 0 && journeyRows.length === 0) return null;
+  const shapes = [...stayRows, ...journeyRows].map((s) => segmentShapes(s, "activity"));
+  return {
+    stays: stayRows.map((s) => ({ startedAt: s.startedAt, durationMs: trueDurationMs(s), centroid: s.centroid, radiusM: s.radiusM })),
+    journeys: journeyRows.map((s) => ({ startedAt: s.startedAt, distanceM: journeyDistanceM(s) ?? 0, path: s.path })),
+    markers: shapes.flatMap((x) => x.markers),
+    routes: shapes.flatMap((x) => x.routes),
+  };
 }
 
 /* ---------- the journey sheet ---------- */
 
 /**
  * How far the sheet may step, in days: the seven days ending on the
- * fragment's day (the `lastDays` 7 `detailWindow`, which SDK 1.3.0 anchors on
- * the detail day). Never after the fragment's day, so never past now.
+ * fragment's day, the `day` `detailWindow`'s `dayOffset` clamp. Never after
+ * the fragment's day, so never past now.
  */
 export const JOURNEY_DAYS = CAPABILITY_MAX_DAYS["location.segments"];
 export const MIN_DAY_OFFSET = -(JOURNEY_DAYS - 1);
@@ -165,31 +226,29 @@ export function normalizeParams(p: unknown): JourneyParams {
   return finite(o.segment) ? { dayOffset, segment: Math.trunc(o.segment) } : { dayOffset };
 }
 
-/**
- * The query's `days`: the `lastDays` window narrowed to start on the chosen
- * day. It still ends on the fragment's day, so the engine's row cap is spent
- * on the chosen day and the days after it, never on older ones.
- */
-export const daysFor = (params: unknown): number => 1 - normalizeParams(params).dayOffset;
-
 export interface JourneySegment {
   kind: "stay" | "journey";
   /** Cut to the day. */
   startMs: number;
   endMs: number;
+  /** The segment's own start, which may be on the day before. */
+  startedAt: number;
+  /** The segment's own end, which may be on the day after; null while it is open. */
+  endedAt: number | null;
   /** Overlaps the fragment the sheet was opened from. */
   inFragment: boolean;
-  /** Journeys only: the length of the (capped) path, in metres. */
+  /** Journeys only: the stored distance, in metres. */
   distanceM: number | null;
-  points: MapPoint[];
+  /** The attributed activity's colour; null when the segment has none. */
+  color: string | null;
+  /** What it puts on the map, in its activity colour (`muted` without one). */
+  shapes: SegmentShapes;
 }
 
-export interface JourneyData {
-  dayStartMs: number;
+/** Where the sheet can go from a day: its buttons. */
+export interface JourneyNav {
   dayOffset: number;
-  /** The day's segments, in time order. */
-  segments: JourneySegment[];
-  /** Index into `segments`; null when the day has none. */
+  /** Index into the day's segments; null when the day has none. */
   focus: number | null;
   canStepBack: boolean;
   canStepForward: boolean;
@@ -198,72 +257,86 @@ export interface JourneyData {
   nextSegment: JourneyParams | null;
 }
 
-/** Indexes into `rows` of the segments that overlap local day `offset` (relative to the anchor). */
-function dayIndexes(rows: SegmentRow[], anchorMs: number, offset: number): number[] {
-  const day = { startMs: startOfLocalDay(anchorMs, offset), endMs: startOfLocalDay(anchorMs, offset + 1) };
-  return rows.flatMap((s, i) => (overlaps(s, day) ? [i] : []));
+export interface JourneyData extends JourneyNav {
+  dayStartMs: number;
+  /** The day's segments, in time order. */
+  segments: JourneySegment[];
+}
+
+/**
+ * The buttons for a day with nothing on it, from the params alone. The engine
+ * answers an empty `day` window with its own empty state and never calls
+ * `select`, so the sheet still has to step off that day: back to the day
+ * before's last segment, on to the next day's first. `journeyForDay` gives
+ * the same for a day whose rows are empty.
+ */
+export function emptyDayNav(params: unknown): JourneyNav {
+  const { dayOffset } = normalizeParams(params);
+  return {
+    dayOffset,
+    focus: null,
+    canStepBack: dayOffset > MIN_DAY_OFFSET,
+    canStepForward: dayOffset < MAX_DAY_OFFSET,
+    previousSegment: dayOffset > MIN_DAY_OFFSET ? { dayOffset: dayOffset - 1, segment: -1 } : null,
+    nextSegment: dayOffset < MAX_DAY_OFFSET ? { dayOffset: dayOffset + 1, segment: 0 } : null,
+  };
 }
 
 /**
  * The journey for one local day, seven days at most before the anchor's: its
  * segments, one in focus, and the params one segment and one day away.
- * `rows` are what the engine returned for the narrowed window (`daysFor`):
- * the chosen day and the days after it, so the next segment is known even
- * on a later day; the previous one, on an earlier day, is that day's last.
+ * `raw` is what the engine returned for the `day` window: that day's
+ * segments, cut to it, with their own times. So a stay across midnight is
+ * known for what it is: stepping back from a day that begins with one skips
+ * it on the day before (it is that day's last), and stepping on from a day
+ * that ends with one skips it on the next (it is that day's first).
  */
 export function journeyForDay(raw: unknown, fragment: Span, params: unknown): JourneyData {
   const p = normalizeParams(params);
   const { dayOffset } = p;
   const anchorMs = fragment.startMs;
   const day = { startMs: startOfLocalDay(anchorMs, dayOffset), endMs: startOfLocalDay(anchorMs, dayOffset + 1) };
-  const rows = segmentRows(raw);
-  const own = dayIndexes(rows, anchorMs, dayOffset);
+  const rows = segmentRows(raw).filter((s) => overlaps(s, day));
 
   let focus: number | null = null;
-  if (own.length > 0) {
+  if (rows.length > 0) {
     if (p.segment === undefined) {
-      const hour = own.findIndex((i) => overlaps(rows[i]!, fragment));
+      const hour = rows.findIndex((s) => overlaps(s, fragment));
       focus = hour >= 0 ? hour : 0;
     } else {
-      const at = p.segment < 0 ? own.length + p.segment : p.segment;
-      focus = Math.min(own.length - 1, Math.max(0, at));
+      const at = p.segment < 0 ? rows.length + p.segment : p.segment;
+      focus = Math.min(rows.length - 1, Math.max(0, at));
     }
   }
 
-  const segments = own.map((i): JourneySegment => {
-    const s = rows[i]!;
-    return {
-      kind: s.kind,
-      startMs: Math.max(s.startMs, day.startMs),
-      endMs: Math.min(s.endMs, day.endMs),
-      inFragment: overlaps(s, fragment),
-      distanceM: s.kind === "journey" && s.path.length > 1 ? pathLengthM(s.path) : null,
-      points: segmentPoints(s),
-    };
-  });
+  const segments = rows.map((s): JourneySegment => ({
+    kind: s.kind,
+    startMs: Math.max(s.startMs, day.startMs),
+    endMs: Math.min(s.endMs, day.endMs),
+    startedAt: s.startedAt,
+    endedAt: s.endedAt,
+    inFragment: overlaps(s, fragment),
+    distanceM: journeyDistanceM(s),
+    color: s.activityColor,
+    shapes: segmentShapes(s, s.activityColor ?? "muted"),
+  }));
 
-  // Previous: the one before in this day, else the last of the day before;
-  // the second to last when the focused one began that day, being its last too.
-  // The engine cuts starts to the window, which begins on this day, so a
-  // segment from the day before reads as starting at midnight.
+  const first = rows[0];
+  const last = rows[rows.length - 1];
   let previousSegment: JourneyParams | null = null;
   if (focus !== null && focus > 0) previousSegment = { dayOffset, segment: focus - 1 };
   else if (dayOffset > MIN_DAY_OFFSET) {
-    const startedBefore = focus !== null && rows[own[focus]!]!.startMs <= day.startMs;
-    previousSegment = { dayOffset: dayOffset - 1, segment: startedBefore ? -2 : -1 };
+    // The day's first segment began the day before: it is that day's last, so the one before it is second to last.
+    const continued = focus !== null && first !== undefined && first.startedAt < day.startMs;
+    previousSegment = { dayOffset: dayOffset - 1, segment: continued ? -2 : -1 };
   }
 
-  // Next: the one after in this day, else the first later segment on a later day, from the rows already here.
   let nextSegment: JourneyParams | null = null;
-  if (focus !== null && focus < own.length - 1) nextSegment = { dayOffset, segment: focus + 1 };
-  else {
-    const after = focus === null ? -1 : own[focus]!;
-    const lastOwn = own.length ? own[own.length - 1]! : -1;
-    for (let d = dayOffset + 1; d <= MAX_DAY_OFFSET && nextSegment === null; d++) {
-      const later = dayIndexes(rows, anchorMs, d);
-      const at = later.findIndex((i) => i > Math.max(after, lastOwn));
-      if (at >= 0) nextSegment = { dayOffset: d, segment: at };
-    }
+  if (focus !== null && focus < rows.length - 1) nextSegment = { dayOffset, segment: focus + 1 };
+  else if (dayOffset < MAX_DAY_OFFSET) {
+    // The day's last segment runs past midnight: it is the next day's first, so the one after it is second.
+    const continues = focus !== null && last !== undefined && (last.endedAt === null || last.endedAt > day.endMs);
+    nextSegment = { dayOffset: dayOffset + 1, segment: continues ? 1 : 0 };
   }
 
   return {
@@ -279,6 +352,11 @@ export function journeyForDay(raw: unknown, fragment: Span, params: unknown): Jo
 }
 
 /** The params one day away, clamped, focus reset to the fragment's segment or the first; the same day at the clamp. */
-export function stepDay(data: Pick<JourneyData, "dayOffset">, delta: -1 | 1): JourneyParams {
+export function stepDay(data: Pick<JourneyNav, "dayOffset">, delta: -1 | 1): JourneyParams {
   return { dayOffset: clampDayOffset(data.dayOffset + delta) };
+}
+
+/** "Open map" from the sheet: the engine's fullscreen map on the sheet's day, on the focused segment. */
+export function fullscreenParams(data: Pick<JourneyNav, "dayOffset" | "focus">): FullscreenMapParams {
+  return data.focus === null ? { dayOffset: data.dayOffset } : { dayOffset: data.dayOffset, segment: data.focus };
 }

@@ -5,11 +5,17 @@
  * nothing here is a real place or comes from a real device.
  */
 import { startOfLocalDay, type WidgetSize, type WidgetState } from "@cadence-day/extensions-sdk";
-import { journeyForDay, mapForHour, overlaps, type JourneyData, type LatLng, type MapData, type Span } from "./segments.js";
+import { journeyForDay, mapForHour, overlaps, pathLengthM, type JourneyData, type LatLng, type MapData, type Span } from "./segments.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
+/** An invented activity a segment is attributed to (the fake host's `activities`). */
+export interface SampleActivity {
+  activityId: string;
+  color: string;
+  overlapMs: number;
+}
 /** A stored segment as the engine keeps it (the fake host's `locationSegments`). */
 export interface SampleSegment {
   kind: "stay" | "journey";
@@ -18,7 +24,25 @@ export interface SampleSegment {
   endMs: number | null;
   centroid: LatLng | null;
   path: LatLng[];
+  /** Stays: the stored radius. */
+  radiusM?: number | null;
+  /** Journeys: the stored distance. */
+  distanceM?: number | null;
+  activities?: SampleActivity[];
 }
+
+/** Three invented activities, with made-up ids and colours. */
+export const SAMPLE_ACTIVITIES = Object.freeze({
+  home: { activityId: "sample-rest", color: "#6b8e5a" },
+  work: { activityId: "sample-work", color: "#3366cc" },
+  move: { activityId: "sample-commute", color: "#cc7a29" },
+  lunch: { activityId: "sample-lunch", color: "#b34d80" },
+});
+type SampleKind = keyof typeof SAMPLE_ACTIVITIES;
+const attributed = (kind: SampleKind, startMs: number, endMs: number): SampleActivity[] => [
+  { ...SAMPLE_ACTIVITIES[kind], overlapMs: endMs - startMs },
+];
+const placeKind = (p: LatLng): SampleKind => (p === SAMPLE_PLACES.home ? "home" : p === SAMPLE_PLACES.lunch ? "lunch" : "work");
 
 /** Three invented places near 0° N, 0° E. */
 export const SAMPLE_PLACES: Readonly<Record<"home" | "work" | "lunch", LatLng>> = Object.freeze({
@@ -45,22 +69,19 @@ export function localTime(dayMs: number, hours: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, Math.round(hours * 60)).getTime();
 }
 
-/** A stay at `place` from local `from` to `to` (hours, fractional) on the day of `dayMs`. */
-export const sampleStay = (dayMs: number, from: number, to: number, place: LatLng): SampleSegment => ({
-  kind: "stay",
-  startMs: localTime(dayMs, from),
-  endMs: localTime(dayMs, to),
-  centroid: place,
-  path: [place],
-});
-/** A journey from `a` to `b` between local `from` and `to` (hours) on the day of `dayMs`. */
-export const sampleJourney = (dayMs: number, from: number, to: number, a: LatLng, b: LatLng): SampleSegment => ({
-  kind: "journey",
-  startMs: localTime(dayMs, from),
-  endMs: localTime(dayMs, to),
-  centroid: null,
-  path: samplePath(a, b),
-});
+/** A stay at `place` from local `from` to `to` (hours, fractional) on the day of `dayMs`, 60 m across, attributed to the place's activity. */
+export const sampleStay = (dayMs: number, from: number, to: number, place: LatLng): SampleSegment => {
+  const startMs = localTime(dayMs, from);
+  const endMs = localTime(dayMs, to);
+  return { kind: "stay", startMs, endMs, centroid: place, path: [place], radiusM: 60, activities: attributed(placeKind(place), startMs, endMs) };
+};
+/** A journey from `a` to `b` between local `from` and `to` (hours) on the day of `dayMs`, with its stored distance, attributed to the commute. */
+export const sampleJourney = (dayMs: number, from: number, to: number, a: LatLng, b: LatLng): SampleSegment => {
+  const startMs = localTime(dayMs, from);
+  const endMs = localTime(dayMs, to);
+  const path = samplePath(a, b);
+  return { kind: "journey", startMs, endMs, centroid: null, path, distanceM: Math.round(pathLengthM(path)), activities: attributed("move", startMs, endMs) };
+};
 
 /**
  * The segments that start on one synthetic day: to work, work, out for lunch
@@ -94,17 +115,30 @@ export function sampleFragment(hour = 8): Span {
   return { startMs, endMs: startMs + HOUR };
 }
 
-/** Segments as `location.segments` returns them for `span`: overlapping ones, times cut to it, open ones closed at its end. */
+/**
+ * Segments as `location.segments` returns them for `span` with this
+ * manifest's fields: overlapping ones, times cut to it, open ones closed at
+ * its end, with their own times, radius, distance and activity.
+ */
 export function asCapabilityRows(segments: readonly SampleSegment[], span: Span): unknown[] {
   return segments
     .filter((s) => overlaps({ startMs: s.startMs, endMs: s.endMs ?? span.endMs }, span))
-    .map((s) => ({
-      kind: s.kind,
-      startMs: Math.max(s.startMs, span.startMs),
-      endMs: Math.min(s.endMs ?? span.endMs, span.endMs),
-      centroid: s.centroid,
-      path: s.path,
-    }));
+    .map((s) => {
+      const a = s.activities?.[0];
+      return {
+        kind: s.kind,
+        startMs: Math.max(s.startMs, span.startMs),
+        endMs: Math.min(s.endMs ?? span.endMs, span.endMs),
+        centroid: s.centroid,
+        path: s.path,
+        radiusM: s.kind === "stay" ? (s.radiusM ?? null) : null,
+        distanceM: s.kind === "journey" ? (s.distanceM ?? null) : null,
+        activityId: a ? a.activityId : null,
+        activityColor: a ? a.color : null,
+        startedAt: s.startMs,
+        endedAt: s.endMs,
+      };
+    });
 }
 
 /** The hours the samples rotate through: the commute, lunch out, back from lunch, the commute home. */

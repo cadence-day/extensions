@@ -5,7 +5,7 @@
  * see what the app does. No I/O and no clock: `now` is always an argument.
  */
 import type {
-  CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, PressAction, SdkTranslate, Surface,
+  CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, FullscreenMapParams, PressAction, SdkTranslate, Surface,
   SwatchValue, WindowParams,
 } from "./types.js";
 import { jsonCopy } from "./json.js";
@@ -122,16 +122,49 @@ export const PRESS_PARAMS_MAX_DEPTH = 4;
 export const PRESS_PARAMS_MAX_CHARS = 1024;
 
 /**
+ * `openFullscreenMap`'s params (1.4.0), checked and normalised (frozen), or
+ * null when malformed: a plain object with only `dayOffset` and `segment`,
+ * each a finite number. `dayOffset` is clamped like a `location.segments`
+ * `day` window (`clampDayOffset`), `segment` truncated. Absent params are `{}`.
+ */
+export function checkFullscreenMapParams(value: unknown): FullscreenMapParams | null {
+  if (value === undefined) return Object.freeze({});
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  const v = value as Record<string, unknown>;
+  if (!Object.keys(v).every((k) => k === "dayOffset" || k === "segment")) return null;
+  const out: FullscreenMapParams = {};
+  if (v.dayOffset !== undefined) {
+    if (!finite(v.dayOffset)) return null;
+    out.dayOffset = clampDayOffset(v.dayOffset, CAPABILITY_MAX_DAYS["location.segments"]);
+  }
+  if (v.segment !== undefined) {
+    if (!finite(v.segment)) return null;
+    out.segment = Math.trunc(v.segment) || 0;
+  }
+  return Object.freeze(out);
+}
+
+/**
  * A press as data, validated and copied (deep-frozen), or null. Only
- * `{ action: "openDetail", params? }` and `{ action: "setParams", params }`
- * with plain JSON params pass; functions, class instances, `undefined` inside
- * params, extra keys, or params over the limits do not.
+ * `{ action: "openDetail", params? }`, `{ action: "setParams", params }`
+ * with plain JSON params, and (1.4.0) `{ action: "openFullscreenMap",
+ * params? }` with `checkFullscreenMapParams` params pass; functions, class
+ * instances, `undefined` inside params, extra keys, or params over the limits
+ * do not.
  */
 export function checkPress(value: unknown): PressAction | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);
   if (!keys.every((k) => k === "action" || k === "params")) return null;
+  if (v.action === "openFullscreenMap") {
+    const c = v.params === undefined ? { ok: true as const, value: undefined } : jsonCopy(v.params, PRESS_PARAMS_MAX_DEPTH);
+    if (!c.ok || (c.value !== undefined && JSON.stringify(c.value).length > PRESS_PARAMS_MAX_CHARS)) return null;
+    const params = checkFullscreenMapParams(c.value);
+    return params ? Object.freeze({ action: "openFullscreenMap" as const, params }) : null;
+  }
   if (v.action !== "openDetail" && v.action !== "setParams") return null;
   if (v.params === undefined) {
     return v.action === "openDetail" ? Object.freeze({ action: "openDetail" as const }) : null;
@@ -146,11 +179,19 @@ export interface PressSite {
   mode: "live" | "sample";
   /** Widget surface: the manifest entry's `hasDetail` and a `detailSheet` both present. */
   hasDetail: boolean;
+  /**
+   * 1.4.0, `openFullscreenMap`: the extension declares `location.segments`,
+   * the user granted it, and the engine has the map (iOS, the `map` flag on).
+   * Absent: false.
+   */
+  hasMap?: boolean;
 }
 
 export type PressOutcome =
   | { kind: "openDetail"; params: unknown }
   | { kind: "setParams"; params: unknown }
+  /** 1.4.0: close the sheet (on the detail surface), then push the fullscreen map with these params. */
+  | { kind: "openFullscreenMap"; params: FullscreenMapParams }
   /** Sample mode: a valid press does nothing, silently. */
   | { kind: "ignored" }
   /** Malformed, or on the wrong surface: does nothing, and the engine records `press-invalid`. */
@@ -160,9 +201,14 @@ export type PressOutcome =
 export function resolvePress(value: unknown, site: PressSite): PressOutcome {
   const press = checkPress(value);
   if (!press) return { kind: "invalid" };
-  const allowed = press.action === "openDetail" ? site.surface === "widget" && site.hasDetail : site.surface === "detail";
+  const allowed = press.action === "openDetail"
+    ? site.surface === "widget" && site.hasDetail
+    : press.action === "openFullscreenMap"
+      ? site.hasMap === true
+      : site.surface === "detail";
   if (!allowed) return { kind: "invalid" };
   if (site.mode === "sample") return { kind: "ignored" };
+  if (press.action === "openFullscreenMap") return { kind: "openFullscreenMap", params: press.params ?? {} };
   return { kind: press.action, params: press.params };
 }
 

@@ -5,7 +5,7 @@
  * cadence-app `extensions/_engine/host/providers/*` (epic/1659); a change
  * there is a change here.
  */
-import type { CapabilityScope, HealthMetric } from "@cadence-day/extensions-sdk";
+import type { CapabilityScope, HealthMetric, LocationField, LocationSegment } from "@cadence-day/extensions-sdk";
 import type { Span } from "@cadence-day/extensions-sdk";
 
 export const MAX_CALENDAR_EVENTS = 50;
@@ -134,6 +134,13 @@ export function projectHealthHours(
 }
 
 type Point = { latitude: number; longitude: number };
+/** One `segment_timeslices` attribution, summed per activity: how long the segment overlaps that activity's fragments. */
+export interface FakeSegmentActivity {
+  activityId: string;
+  /** The activity's colour as stored. */
+  color?: string | null;
+  overlapMs: number;
+}
 /** A stored location segment with its simplified geometry. */
 export interface FakeLocationSegment {
   kind: "stay" | "journey";
@@ -142,14 +149,15 @@ export interface FakeLocationSegment {
   endMs: number | null;
   centroid: Point | null;
   path: Point[];
+  /** Stays: the stored radius in metres (SDK 1.4.0 field `radius`). */
+  radiusM?: number | null;
+  /** Journeys: the stored distance in metres (SDK 1.4.0 field `distance`). */
+  distanceM?: number | null;
+  /** The activities it is attributed to (SDK 1.4.0 field `activity`, the `activityId` filter). */
+  activities?: FakeSegmentActivity[];
 }
-export interface LocationSegmentView {
-  kind: "stay" | "journey";
-  startMs: number;
-  endMs: number;
-  centroid: Point | null;
-  path?: Point[];
-}
+/** The row an extension receives (the SDK's `LocationSegment`). */
+export type LocationSegmentView = LocationSegment;
 
 const pt = (p: Point): Point => Object.freeze({ latitude: p.latitude, longitude: p.longitude });
 function cappedPath(points: readonly Point[]): Point[] {
@@ -158,16 +166,37 @@ function cappedPath(points: readonly Point[]): Point[] {
   return Array.from({ length: MAX_PATH_POINTS }, (_, i) => pt(points[Math.round(i * step)]!));
 }
 
-/** Segments overlapping the span, times cut to it, at most 24; `path` only with `precision: "path"`, capped at 100 points. */
+/** The activity with the most overlap (ties: the smaller id), or null. */
+export function dominantActivity(activities: readonly FakeSegmentActivity[] | undefined): FakeSegmentActivity | null {
+  let best: FakeSegmentActivity | null = null;
+  for (const a of activities ?? []) {
+    if (!best || a.overlapMs > best.overlapMs || (a.overlapMs === best.overlapMs && a.activityId < best.activityId)) best = a;
+  }
+  return best;
+}
+
+const num = (v: number | null | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/**
+ * Segments overlapping the span, filtered by `params.activityId` (only with
+ * the `activity` field declared), the newest 24 by start kept (the engine's
+ * `ORDER BY started_at DESC LIMIT 24`) and returned in start order; times cut
+ * to the span; `path` only with `precision: "path"`, capped at 100 points;
+ * the SDK 1.4.0 `fields` only when declared.
+ */
 export function projectLocationSegments(
   segments: readonly FakeLocationSegment[],
   span: Span,
-  scope: Pick<CapabilityScope["location.segments"], "precision">,
+  scope: Pick<CapabilityScope["location.segments"], "precision" | "fields">,
+  params: Readonly<Record<string, unknown>> = {},
 ): LocationSegmentView[] {
+  const fields = new Set<LocationField>(scope.fields ?? []);
+  const activityId = fields.has("activity") && typeof params.activityId === "string" && params.activityId !== "" ? params.activityId : null;
   return segments
     .filter((s) => s.startMs < span.endMs && (s.endMs ?? span.endMs) > span.startMs)
+    .filter((s) => activityId === null || (s.activities ?? []).some((a) => a.activityId === activityId))
     .sort((a, b) => a.startMs - b.startMs)
-    .slice(0, MAX_LOCATION_SEGMENTS)
+    .slice(-MAX_LOCATION_SEGMENTS)
     .map((s) => {
       const view: LocationSegmentView = {
         kind: s.kind,
@@ -176,6 +205,17 @@ export function projectLocationSegments(
         centroid: s.centroid ? pt(s.centroid) : null,
       };
       if (scope.precision === "path") view.path = Object.freeze(cappedPath(s.path)) as Point[];
+      if (fields.has("radius")) view.radiusM = s.kind === "stay" ? num(s.radiusM) : null;
+      if (fields.has("distance")) view.distanceM = s.kind === "journey" ? num(s.distanceM) : null;
+      if (fields.has("activity")) {
+        const a = dominantActivity(s.activities);
+        view.activityId = a ? a.activityId : null;
+        view.activityColor = a ? (a.color ?? null) : null;
+      }
+      if (fields.has("segmentTimes")) {
+        view.startedAt = s.startMs;
+        view.endedAt = s.endMs;
+      }
       return Object.freeze(view);
     });
 }

@@ -23,7 +23,11 @@ Cadence registered (`auth.oauth` plus `network.fetch`): the engine makes every
 request and holds the token; extension code never makes a request. Since
 SDK 1.3.0 the zero-code Tier 1 cards (`timesliceMetrics`) are typed and
 checked, can open the extension's detail sheet, and set their rounding and a
-locale-dependent unit; preferences declare what they switch off (`gates`).
+locale-dependent unit; preferences declare what they switch off (`gates`). Since
+SDK 1.4.0 `Map` draws markers with a radius and coloured routes, an
+extension can open the engine's full-screen map (`openFullscreenMap`),
+`location.segments` takes a `day` window and extra `fields`, and
+`format.distance` writes distances in the user's units.
 
 ## Develop
 
