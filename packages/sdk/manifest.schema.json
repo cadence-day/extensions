@@ -38,7 +38,7 @@
         "required": ["id", "scope", "reason"],
         "properties": {
           "id": { "$ref": "#/$defs/capabilityId" },
-          "scope": { "type": "object" },
+          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both." },
           "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
           "optional": { "type": "boolean" }
         }
@@ -83,7 +83,13 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "type": "object", "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"] } } }
     },
-    "locales": { "type": "object", "required": ["en"], "properties": { "en": { "type": "object", "additionalProperties": { "type": "string" } } } }
+    "locales": {
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$" },
+      "properties": { "en": { "type": "object", "additionalProperties": { "type": "string" } } },
+      "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+    }
   },
   "$defs": {
     "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv"] }

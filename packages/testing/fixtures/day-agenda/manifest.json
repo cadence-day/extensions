@@ -1,0 +1,62 @@
+{
+  "contractVersion": 1,
+  "id": "day-agenda",
+  "name": "Day agenda",
+  "summary": "This hour's events, and the day around it",
+  "icon": "calendar",
+  "version": "1.0.0",
+  "author": { "name": "Cadence", "kind": "cadence" },
+  "engine": { "sdk": "^1.1.0" },
+  "platforms": ["ios"],
+  "capabilities": [
+    {
+      "id": "calendar.events",
+      "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "fragment" }, "detailWindow": { "kind": "day" } },
+      "reason": "Shows this hour's events, and that day's agenda when you open it."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "hour",
+      "titleKey": "widget.hour.title",
+      "descriptionKey": "widget.hour.description",
+      "sizes": ["flow"],
+      "defaultSize": "flow",
+      "requires": ["calendar.events"],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": { "key": "agenda" },
+  "data": {
+    "items": [
+      {
+        "key": "calendar.events",
+        "plain": "Your calendar events, read live and never stored",
+        "fields": ["time", "title", "calendarColor"],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": { "kind": "not-stored" },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.hour.title": "Day agenda",
+      "widget.hour.description": "This hour's events",
+      "widget.hour.count": "{count} events this hour",
+      "detail.previous": "Previous day",
+      "detail.next": "Next day",
+      "detail.none": "No events on this day",
+      "event.untitled": "Untitled"
+    },
+    "fr": {
+      "widget.hour.count": "{count} événements cette heure-ci",
+      "detail.previous": "Jour précédent"
+    }
+  }
+}
