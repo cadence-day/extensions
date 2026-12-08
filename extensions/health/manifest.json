@@ -4,7 +4,7 @@
   "name": "Health",
   "summary": "Your Apple Health data next to the hour you logged",
   "icon": "heartbeat",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "author": {
     "name": "Cadence",
     "kind": "cadence",

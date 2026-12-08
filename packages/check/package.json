@@ -1,6 +1,6 @@
 {
   "name": "@cadence-day/extensions-check",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "description": "Manifest validator and source scan for extensions.",
   "license": "Apache-2.0",
@@ -39,7 +39,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@cadence-day/extensions-sdk": "0.0.0"
+    "@cadence-day/extensions-sdk": "0.1.0"
   },
   "publishConfig": {
     "access": "public",
