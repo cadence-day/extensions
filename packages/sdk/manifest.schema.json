@@ -38,10 +38,20 @@
         "required": ["id", "scope", "reason"],
         "properties": {
           "id": { "$ref": "#/$defs/capabilityId" },
-          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both." },
+          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both. Since SDK 1.2.0 the auth.oauth and network.fetch scopes are typed below; packages/check also applies the provider rules (registry, no sensor capability beside network.fetch, platforms [\"ios\"], the token data item)." },
           "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
           "optional": { "type": "boolean" }
-        }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "id": { "const": "auth.oauth" } }, "required": ["id"] },
+            "then": { "properties": { "scope": { "$ref": "#/$defs/oauthScope" }, "optional": { "const": false } } }
+          },
+          {
+            "if": { "properties": { "id": { "const": "network.fetch" } }, "required": ["id"] },
+            "then": { "properties": { "scope": { "$ref": "#/$defs/fetchScope" } } }
+          }
+        ]
       }
     },
     "preferences": {
@@ -81,7 +91,19 @@
     "data": {
       "type": "object",
       "required": ["items"],
-      "properties": { "items": { "type": "array", "items": { "type": "object", "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"] } } }
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "plain", "fields", "store", "sync", "appPrivacy"],
+            "properties": {
+              "store": { "enum": ["device-sqlite", "device-memory", "device-keychain", "supabase", "supabase-vault"] },
+              "encrypted": { "enum": ["file-protection", "cdv2", "vault", "keychain", "none"], "description": "keychain: SDK 1.2.0, the OAuth token item (store device-keychain)." }
+            }
+          }
+        }
+      }
     },
     "locales": {
       "type": "object",
@@ -92,6 +114,48 @@
     }
   },
   "$defs": {
-    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv"] }
+    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv", "auth.oauth", "network.fetch"] },
+    "oauthScope": {
+      "description": "SDK 1.2.0 (PRD 11.1). provider, scopes and flow must match the provider registry (OAUTH_PROVIDERS). The capability's reason is shown before Connect.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "scopes", "pkce", "flow"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "pkce": { "const": "S256" },
+        "flow": { "enum": ["broker", "direct"] }
+      }
+    },
+    "fetchScope": {
+      "description": "SDK 1.2.0 (PRD 11.1). Needs auth.oauth; every host, prefix and method must be in the provider's registry entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts", "maxResponseKb", "perHour"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "pathPrefix", "methods"],
+            "properties": {
+              "host": {
+                "description": "Exact lower-case DNS name; HTTPS is implied. No scheme, port, path, IP address or wildcard.",
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9-]*[a-z-][a-z0-9-]*$"
+              },
+              "pathPrefix": { "type": "string", "pattern": "^/" },
+              "methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["GET", "POST"] } },
+              "graphql": { "const": "query-only" }
+            }
+          }
+        },
+        "maxResponseKb": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "perHour": { "type": "integer", "minimum": 1, "maximum": 120 }
+      }
+    }
   }
 }

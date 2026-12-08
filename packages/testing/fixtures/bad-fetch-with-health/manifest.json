@@ -1,0 +1,133 @@
+{
+  "contractVersion": 1,
+  "id": "strava-peek",
+  "name": "Strava peek",
+  "summary": "Activities you started in this fragment",
+  "icon": "bicycle",
+  "version": "1.0.0",
+  "author": {
+    "name": "Cadence",
+    "kind": "cadence"
+  },
+  "engine": {
+    "sdk": "^1.2.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "capabilities": [
+    {
+      "id": "auth.oauth",
+      "scope": {
+        "provider": "strava",
+        "scopes": [
+          "activity:read"
+        ],
+        "pkce": "S256",
+        "flow": "broker"
+      },
+      "reason": "Reads your Strava activities. It can't change anything in Strava."
+    },
+    {
+      "id": "network.fetch",
+      "scope": {
+        "hosts": [
+          {
+            "host": "www.strava.com",
+            "pathPrefix": "/api/v3/",
+            "methods": [
+              "GET"
+            ]
+          }
+        ],
+        "maxResponseKb": 256,
+        "perHour": 60
+      },
+      "reason": "Asks Strava for the activities that started in this fragment."
+    },
+    {
+      "id": "timeslice.context",
+      "scope": {},
+      "reason": "Knows when this fragment starts and ends."
+    },
+    {
+      "id": "health.hourly",
+      "scope": {
+        "metrics": [
+          "heartRate"
+        ],
+        "window": {
+          "kind": "fragment"
+        }
+      },
+      "reason": "Sends nothing, but may not sit beside network.fetch."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "activities",
+      "titleKey": "widget.activities.title",
+      "descriptionKey": "widget.activities.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ]
+    }
+  ],
+  "data": {
+    "items": [
+      {
+        "key": "oauth.token",
+        "plain": "Your Strava sign-in, kept in this iPhone's Keychain",
+        "fields": [
+          "access_token",
+          "refresh_token",
+          "expires_at",
+          "scope"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "strava.activities",
+        "plain": "Your Strava activities, read live and never stored",
+        "fields": [
+          "name",
+          "sport_type",
+          "moving_time",
+          "distance"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.activities.title": "Strava",
+      "widget.activities.description": "Activities that started in this fragment",
+      "none": "No activity in this fragment",
+      "more": "+{count} more"
+    }
+  }
+}
