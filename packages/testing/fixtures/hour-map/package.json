@@ -1,0 +1,6 @@
+{
+  "name": "@cadence-day/ext-hour-map",
+  "version": "1.0.0",
+  "private": true,
+  "peerDependencies": { "react": "*", "@cadence-day/extensions-sdk": "^1.4.0" }
+}

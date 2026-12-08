@@ -11,7 +11,7 @@ as pure functions: no app import, no native import, no I/O, no clock.
 Published to npm as built JavaScript and `.d.ts` (`dist/`), `0.x`, with provenance.
 
 `SDK_VERSION` is the contract version that `engine.sdk` ranges are checked
-against (`1.3.0`); the npm version is separate and stays `0.x`.
+against (`1.4.0`); the npm version is separate and stays `0.x`.
 `CONTRACT_VERSION` (the manifest format) stays `1`: each minor only adds.
 
 ## What 1.1.0 adds (additive over 1.0.0)
@@ -70,7 +70,49 @@ would still fall outside the window. Anchoring keeps the width and the cut at
 now, so it never widens a grant, and extension code stays clock-free. Opened
 from today, nothing changes; widgets still count back from now.
 
-The doc comments in `src/types.ts`, `src/rules.ts` and `src/tier1.ts` are the
-contract.
+## What 1.4.0 adds (additive over 1.3.0)
+
+Gaps found while building the Location extension: the map the app already
+draws, the full-screen map, and the segment fields the app already stores.
+
+| Area | Types | Rule (shared by the engine and the fake host) |
+| --- | --- | --- |
+| Map | `MapProps` (`markers`, `routes`, `interactive`, `fit`; `points` still works), `MapMarker`, `MapRoute`, `MapFit` | `normalizeMapProps`, `normalizeMapColor`, `mapFit`, `MAP_LIMITS`, `MAP_MIN_SPAN_M` |
+| Full-screen map | `PressAction` gains `openFullscreenMap` with `FullscreenMapParams` (`{ dayOffset?, segment? }`) | `checkPress`, `checkFullscreenMapParams`, `resolvePress` (`PressSite.hasMap`) |
+| Location day window | `location.segments` takes `window` and `detailWindow` of kind `day` | `clampWindow` |
+| Segment fields | `location.segments` `fields` (`LocationField`), `LocationSegment` (`radiusM`, `distanceM`, `activityId`, `activityColor`, `startedAt`, `endedAt`), `LocationParams.activityId`, `TimesliceWidgetContext.activityId` | `LOCATION_FIELDS` |
+| Distances | `SdkFormat.distance`, `measurementSystem` on widget and detail props | `distanceParts`, `formatDistance` (same switch and units as `pickUnit`) |
+
+Map rules:
+
+- A colour is normalised like `Swatch`; absent or undrawable draws the
+  `activity` token (the fragment's activity colour).
+- Points off the globe or not finite are dropped, and so is a route left with
+  fewer than 2 points. A radius counts only when finite and above 0.
+- At most 24 markers and 24 routes (the first kept) and 100 points a route
+  (spread evenly, both ends kept): the engine's location caps, so one query's
+  rows always fit.
+- `interactive` is true unless it is `false`. `fit` (`all`, `markers`,
+  `routes`) frames that set, or everything when it is empty, markers grown by
+  their radius, never under 300 m across.
+- `points` is read only when neither `markers` nor `routes` is given: one
+  point is a marker, two or more one route.
+
+`openFullscreenMap` works on the widget and the detail sheet of an extension
+that declares and was granted `location.segments`, and does nothing in sample
+mode. From the sheet, the engine closes the sheet first.
+
+Distances: metric below 1 km in whole metres, below 10 km with one decimal,
+then whole km; `us` and `uk` below 0.1 mi in whole feet, below 10 mi with one
+decimal, then whole miles. A value that rounds up to the next unit is written
+in it ("1.0 km").
+
+An extension that declares a `day` window or `fields` on `location.segments`
+declares `engine.sdk: "^1.4.0"`; `packages/check` refuses a lower floor
+(`engine-too-old`). Reading `format.distance` or `measurementSystem` needs no
+floor, but both are optional: guard with `?.` on an older engine.
+
+The doc comments in `src/types.ts`, `src/rules.ts`, `src/tier1.ts` and
+`src/map.ts` are the contract.
 
 Entry points: `.`, `./types`, `./manifest.schema.json` (all under `dist/`).

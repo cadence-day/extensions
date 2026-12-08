@@ -1,0 +1,7 @@
+---
+"@cadence-day/extensions-sdk": minor
+"@cadence-day/extensions-testing": minor
+"@cadence-day/extensions-check": minor
+---
+
+SDK contract 1.4.0, additive. `Map` takes `markers` (with `radiusM` and a colour normalised like `Swatch`), `routes`, `interactive` and `fit`; 1.0.0's `points` still draws, and the caps match the engine's location caps (24 markers, 24 routes, 100 points a route). A new press, `{ action: "openFullscreenMap", params?: { dayOffset?, segment? } }`, opens the engine's full-screen map from the widget or the detail sheet of an extension that declares `location.segments`. `location.segments` takes a `day` window and a `fields` list (`radius`, `distance`, `activity`, `segmentTimes`) that adds `radiusM`, `distanceM`, `activityId` and `activityColor`, and the true `startedAt`/`endedAt` to each segment, with an optional `params.activityId` filter. `format.distance(meters)` and a `measurementSystem` prop write distances like `pickUnit`. The rules are pure functions (`normalizeMapProps`, `mapFit`, `distanceParts`, `formatDistance`, `checkFullscreenMapParams`). The fake host keeps the newest 24 segments as the engine does, projects the new fields, records full-screen map opens and takes a measurement system. The checker validates `fields`, sets an `engine.sdk ^1.4.0` floor for a location day window or fields, and does not count a 7-day `lastDays` detail window turning into `day` as a widening.

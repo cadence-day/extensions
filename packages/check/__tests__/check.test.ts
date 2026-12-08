@@ -5,7 +5,7 @@ import * as sdk from "@cadence-day/extensions-sdk";
 import { CAPABILITY_MAX_DAYS, OAUTH_PROVIDERS, SDK_VERSION } from "@cadence-day/extensions-sdk";
 import {
   capabilityWidenings, checkPackage, checkPackageJson, scanSources, sdkSatisfies, validateManifest, windowWidens, CAPABILITY_IDS,
-  MANIFEST_KEYS, METRIC_KEY, METRIC_LEGALITY, METRIC_LIMITS, METRIC_UNITS, PRESS_LIMITS, TIER1_PREFS_SDK, UNIT_PAIRS,
+  LOCATION_DAY_SDK, LOCATION_FIELDS, MANIFEST_KEYS, METRIC_KEY, METRIC_LEGALITY, METRIC_LIMITS, METRIC_UNITS, PRESS_LIMITS, TIER1_PREFS_SDK, UNIT_PAIRS,
 } from "../src/index";
 
 const FIXTURES = join(__dirname, "../../testing/fixtures");
@@ -26,6 +26,13 @@ const TIER1 = json(join(FIXTURES, "hour-health", "manifest.json"));
 /** The hour-health fixture manifest (SDK 1.3.0: cards, gates, detail, precision, a unit pair), changed by `edit`. */
 const tier1 = (edit: (m: any) => void = () => {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
   const m = JSON.parse(JSON.stringify(TIER1));
+  edit(m);
+  return m;
+};
+const MAP = json(join(FIXTURES, "hour-map", "manifest.json"));
+/** The hour-map fixture manifest (SDK 1.4.0: a location day window and fields), changed by `edit`. */
+const hourMap = (edit: (m: any) => void = () => {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const m = JSON.parse(JSON.stringify(MAP));
   edit(m);
   return m;
 };
@@ -65,6 +72,9 @@ describe("fixture extensions (ported from the app gate test)", () => {
   });
   it("a well-formed SDK 1.3.0 extension (Tier 1 cards with detail, precision and a unit pair; gates) passes", () => {
     expect(checkPackage(loadPackage(join(FIXTURES, "hour-health")))).toEqual([]);
+  });
+  it("a well-formed SDK 1.4.0 extension (a location day window, location fields, Map markers and routes, openFullscreenMap) passes", () => {
+    expect(checkPackage(loadPackage(join(FIXTURES, "hour-map")))).toEqual([]);
   });
   const bad = readdirSync(FIXTURES).filter((n) => n.startsWith("bad-"));
   it("has a bad fixture for each refusal the PRD names", () => {
@@ -133,6 +143,8 @@ describe("every rule has a failing case", () => {
     ["oauth-token-undeclared", "no Keychain token item", () => provider((m) => { m.data.items = m.data.items.slice(1); })],
     ["manifest-unknown-key", "an unknown top-level key", () => ({ ...clone(), permissions: ["camera"] })],
     ["engine-too-old", "gates on an engine range below 1.3.0", () => tier1((m) => { m.engine.sdk = "^1.2.0"; })],
+    ["engine-too-old", "a location day window on an engine range below 1.4.0", () => hourMap((m) => { m.engine.sdk = "^1.3.0"; delete m.capabilities[0].scope.fields; })],
+    ["scope-invalid", "a location field off the list", () => hourMap((m) => { m.capabilities[0].scope.fields = ["radius", "geohash"]; })],
     ["metric-invalid", "a card label over 24 characters", () => tier1((m) => { m.timesliceMetrics[0].label = "x".repeat(25); })],
     ["metric-illegal", "a count card with a mean aggregate", () => tier1((m) => { m.timesliceMetrics[0].aggregate = "mean"; })],
     ["metric-outside-scope", "a card on an undeclared metric", () => tier1((m) => { m.timesliceMetrics[0].source.metric = "sleep"; })],
@@ -228,6 +240,37 @@ describe("detailWindow (SDK 1.1.0)", () => {
   });
 });
 
+describe("location.segments (SDK 1.4.0: a day window and fields)", () => {
+  const errs = (edit: (m: any) => void) => validateManifest(hourMap(edit), SDK_VERSION).map((f) => `${f.code}: ${f.message}`); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const scope = (s: object) => (m: { capabilities: { scope: object }[] }) => { m.capabilities[0]!.scope = s; };
+  it("accepts a day window on either surface, and every field, or none", () => {
+    expect(errs(() => {})).toEqual([]);
+    expect(errs(scope({ precision: "place", window: { kind: "day" } }))).toEqual([]);
+    expect(errs(scope({ precision: "place", window: { kind: "fragment" }, fields: [...LOCATION_FIELDS] }))).toEqual([]);
+    expect(errs(scope({ precision: "path", window: { kind: "day" }, detailWindow: { kind: "lastDays", max: 7 } }))).toEqual([]);
+  });
+  it("refuses an empty, unknown or repeated field, and a narrower detail window", () => {
+    const msg = "scope-invalid: location.segments: fields must be a non-empty list of distinct radius, distance, activity, segmentTimes";
+    for (const fields of [[], ["radius", "radius"], ["path"], "radius"]) expect(errs(scope({ precision: "path", window: { kind: "fragment" }, fields }))).toEqual([msg]);
+    expect(errs(scope({ precision: "path", window: { kind: "day" }, detailWindow: { kind: "fragment" } }))).toEqual([
+      "scope-invalid: location.segments: detailWindow must be at least as wide as window",
+    ]);
+  });
+  it("a day window or fields need engine.sdk 1.4.0; the 1.3.0 scope does not", () => {
+    const old = (s: object) => errs((m) => { m.engine.sdk = "^1.3.0"; m.capabilities[0].scope = s; });
+    const tooOld = `engine-too-old: a location.segments day window or fields need engine.sdk ^${LOCATION_DAY_SDK} or later`;
+    expect(old({ precision: "path", window: { kind: "fragment" }, detailWindow: { kind: "day" } })).toEqual([tooOld]);
+    expect(old({ precision: "path", window: { kind: "day" } })).toEqual([tooOld]);
+    expect(old({ precision: "path", window: { kind: "fragment" }, fields: ["radius"] })).toEqual([tooOld]);
+    expect(old({ precision: "path", window: { kind: "fragment" }, detailWindow: { kind: "lastDays", max: 7 } })).toEqual([]);
+    expect(sdkSatisfies(`^${LOCATION_DAY_SDK}`, SDK_VERSION)).toBe(true);
+  });
+  it("the checker's field list equals the SDK's and the schema's", () => {
+    expect(LOCATION_FIELDS).toEqual([...sdk.LOCATION_FIELDS]);
+    expect(json(join(SDK_DIR, "manifest.schema.json")).$defs.locationField.enum).toEqual(LOCATION_FIELDS);
+  });
+});
+
 describe("locales (SDK 1.1.0)", () => {
   const withLocales = (extra: Record<string, unknown>) => {
     const m = clone();
@@ -285,6 +328,18 @@ describe("capability diff (gate check 3, B3)", () => {
   it("treats a change of window kind as widening unless it is to fragment", () => {
     const L7 = { kind: "lastDays", max: 7 };
     expect([windowWidens(FRAG, DAY), windowWidens(DAY, L7), windowWidens(L7, DAY), windowWidens(DAY, DAY), windowWidens(L7, FRAG)]).toEqual([true, true, true, false, false]);
+  });
+
+  it("on the detail sheet, lastDays covering the catalogue maximum to day narrows (SDK 1.4.0); on widgets it still widens", () => {
+    const L = (max: number) => ({ kind: "lastDays", max });
+    expect([windowWidens(L(7), DAY, { maxDays: 7 }), windowWidens(L(6), DAY, { maxDays: 7 }), windowWidens(DAY, L(7), { maxDays: 7 })]).toEqual([false, true, true]);
+    const loc = (scope: object) => ({ capabilities: [{ id: "location.segments", scope: { precision: "path", ...scope } }] });
+    // The E3 move: the journey sheet's lastDays 7 becomes a day window, plus declared fields (which are reviewed).
+    expect(what(loc({ window: FRAG, detailWindow: L(7) }), loc({ window: FRAG, detailWindow: DAY }))).toEqual([]);
+    expect(what(loc({ window: FRAG, detailWindow: L(7) }), loc({ window: FRAG, detailWindow: DAY, fields: ["radius"] }))).toEqual(["location.segments:fields"]);
+    expect(what(loc({ window: FRAG, detailWindow: L(3) }), loc({ window: FRAG, detailWindow: DAY }))).toEqual(["location.segments:detailWindow"]);
+    expect(what(loc({ window: L(7) }), loc({ window: DAY }))).toEqual(["location.segments:window"]);
+    expect(what(loc({ window: FRAG, fields: ["radius"] }), loc({ window: FRAG, fields: ["radius", "activity"] }))).toEqual(["location.segments:fields"]);
   });
 });
 

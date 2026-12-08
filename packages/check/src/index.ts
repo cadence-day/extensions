@@ -28,6 +28,8 @@ const HEALTH_METRICS = [
   "standHours", "restingHeartRate", "heartRateVariability",
 ];
 const CALENDAR_FIELDS = ["time", "title", "calendarColor"];
+/** The SDK's `LOCATION_FIELDS` (1.4.0), copied; `__tests__` checks they are equal. */
+export const LOCATION_FIELDS = ["radius", "distance", "activity", "segmentTimes"];
 const SIZES = ["square", "half", "flow"];
 const PLATFORMS = ["ios", "web", "android"];
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -60,6 +62,8 @@ const METRIC_FIELDS = [
 export const PRESS_LIMITS = { depth: 4, chars: 1024 } as const;
 /** The first SDK contract with `detail`, `precision`, a locale-dependent unit and `gates`. */
 export const TIER1_PREFS_SDK = "1.3.0";
+/** The first SDK contract with a `location.segments` `day` window and location `fields`. */
+export const LOCATION_DAY_SDK = "1.4.0";
 
 /** The manifest's top-level keys (the JSON Schema's `properties`, `additionalProperties: false`). */
 export const MANIFEST_KEYS = [
@@ -174,9 +178,12 @@ function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
       ];
     case "location.segments":
       return [
-        ...extra("precision", "window", "detailWindow"),
+        ...extra("precision", "window", "detailWindow", "fields"),
         ...(scope.precision === "place" || scope.precision === "path" ? [] : bad('precision must be "place" or "path"')),
-        ...windowsFindings(id, scope, false, maxDays, at),
+        ...(scope.fields === undefined || (subset(scope.fields, LOCATION_FIELDS) && new Set(scope.fields as unknown[]).size === (scope.fields as unknown[]).length)
+          ? []
+          : bad(`fields must be a non-empty list of distinct ${LOCATION_FIELDS.join(", ")}`)),
+        ...windowsFindings(id, scope, true, maxDays, at),
       ];
     case "calendar.events":
       return [
@@ -575,6 +582,13 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
   if ((prefs.uses13 || cards.uses13) && floor && !atLeast(floor, TIER1_PREFS_SDK)) {
     add("engine-too-old", `gates, detail, precision and a locale-dependent unit need engine.sdk ^${TIER1_PREFS_SDK} or later`, "engine.sdk");
   }
+  // A 1.4.0 location scope on an older engine would be refused (a day window) or come back without the fields.
+  const loc = caps.get("location.segments");
+  const lscope = loc && isObj(loc.scope) ? loc.scope : {};
+  const dayWindow = [lscope.window, lscope.detailWindow].some((w) => isObj(w) && w.kind === "day");
+  if ((dayWindow || lscope.fields !== undefined) && floor && !atLeast(floor, LOCATION_DAY_SDK)) {
+    add("engine-too-old", `a location.segments day window or fields need engine.sdk ^${LOCATION_DAY_SDK} or later`, "engine.sdk");
+  }
 
   const items = isObj(m.data) && arr(m.data.items) ? m.data.items : undefined;
   if (!items) add("manifest-malformed", "data.items must be an array", "data");
@@ -657,13 +671,20 @@ const scopeOf = (c: Obj): Obj => (isObj(c.scope) ? c.scope : {});
 /**
  * Whether `next` lets an extension see more than `prev`. Narrowing is only:
  * any window to `fragment`, the same kind with a smaller or equal `lastDays`
- * max, or `day` to `day`. Every other change of kind is reviewed as widening.
+ * max, or `day` to `day`. Every other change of kind is reviewed as widening,
+ * with one exception (SDK 1.4.0, `detail`): on the detail sheet a `day`
+ * window reaches the `maxDays` days ending on the detail day (`dayOffset`),
+ * one at a time, which a `lastDays` window with `max >= maxDays` already
+ * covers whole, so that change narrows. On the widget surface it does not: a
+ * widget's `day` is the fragment's day, which `lastDays` (ending today) may
+ * not reach.
  */
-export function windowWidens(prev: unknown, next: unknown): boolean {
+export function windowWidens(prev: unknown, next: unknown, detail?: { maxDays: number }): boolean {
   if (!isObj(next)) return false;
   if (next.kind === "fragment") return false;
   if (!isObj(prev)) return true;
   if (prev.kind === "lastDays" && next.kind === "lastDays") return Number(next.max) > Number(prev.max);
+  if (detail && prev.kind === "lastDays" && next.kind === "day") return !(Number(prev.max) >= detail.maxDays);
   return !(prev.kind === "day" && next.kind === "day");
 }
 
@@ -687,7 +708,8 @@ export function capabilityWidenings(prev: unknown, next: unknown): Widening[] {
     const [a, b] = [scopeOf(old), scopeOf(c)];
     if (windowWidens(a.window, b.window)) out.push({ capability: id, what: "window", from: a.window, to: b.window });
     const [da, db] = [a.detailWindow ?? a.window, b.detailWindow ?? b.window];
-    if (windowWidens(da, db)) out.push({ capability: id, what: "detailWindow", from: da, to: db });
+    const maxDays = (CAPABILITIES as Record<string, { maxDays?: number }>)[id]?.maxDays;
+    if (windowWidens(da, db, maxDays ? { maxDays } : undefined)) out.push({ capability: id, what: "detailWindow", from: da, to: db });
     for (const list of ["metrics", "fields"] as const) {
       const was = new Set(arr(a[list]) ? a[list] : []);
       const added = (arr(b[list]) ? b[list] : []).filter((x) => !was.has(x));

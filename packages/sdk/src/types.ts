@@ -22,8 +22,15 @@ export const CONTRACT_VERSION = 1 as const;
  * the detail day (`clampWindow`). An extension that uses `detail`,
  * `precision`, a `{ metric, imperial }` unit or `gates` declares
  * `engine.sdk: "^1.3.0"` (`packages/check` refuses a lower floor).
+ * 1.4.0 adds, without breaking 1.3.0: the richer `Map` primitive (`markers`,
+ * `routes`, `interactive`, `fit`; `points` kept), the press action
+ * `openFullscreenMap`, a `day` window and declared `fields` for
+ * `location.segments` (`LocationSegment`, `params.activityId`),
+ * `TimesliceWidgetContext.activityId`, `format.distance` and the
+ * `measurementSystem` prop. An extension that declares a location `day`
+ * window or location `fields` declares `engine.sdk: "^1.4.0"`.
  */
-export const SDK_VERSION = "1.3.0";
+export const SDK_VERSION = "1.4.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -43,6 +50,20 @@ export type HealthMetric =
   | "distanceWalkingRunning" | "distanceCycling" | "flightsClimbed" | "exerciseMinutes"
   | "standHours" | "restingHeartRate" | "heartRateVariability";
 export type CalendarField = "time" | "title" | "calendarColor";
+/**
+ * The extra `location.segments` fields an extension may declare (1.4.0,
+ * `LOCATION_FIELDS`). Each adds these keys to every row (`LocationSegment`):
+ *
+ * - `radius`: `radiusM`, a stay's stored radius in metres (null for a journey).
+ * - `distance`: `distanceM`, a journey's stored distance in metres (null for a stay).
+ * - `activity`: `activityId` and `activityColor`, the activity the segment is
+ *   attributed to (the one with the most overlap; null when none). Also
+ *   switches on the `params.activityId` filter (`LocationParams`).
+ * - `segmentTimes`: `startedAt` and `endedAt`, the segment's own start and end
+ *   (`endedAt` null while it is open), beside `startMs`/`endMs`, which are cut
+ *   to the window.
+ */
+export type LocationField = "radius" | "distance" | "activity" | "segmentTimes";
 export type CapabilityWindow =
   | { kind: "fragment" }
   | { kind: "day" }
@@ -66,8 +87,15 @@ export type CapabilityScope = {
   };
   "location.segments": {
     precision: "place" | "path";
-    window: Exclude<CapabilityWindow, { kind: "day" }>;
-    detailWindow?: Exclude<CapabilityWindow, { kind: "day" }>;
+    /** 1.4.0: `day` is allowed too (one local day; `dayOffset` on the detail sheet), as for `calendar.events`. */
+    window: CapabilityWindow;
+    detailWindow?: CapabilityWindow;
+    /**
+     * 1.4.0. The extra fields each row carries (`LocationSegment`); absent,
+     * the 1.3.0 row: kind, times cut to the window, centroid, and the path
+     * with `precision: "path"`. Non-empty, no repeats (`LOCATION_FIELDS`).
+     */
+    fields?: LocationField[];
   };
   "calendar.events": { fields: CalendarField[]; window: CapabilityWindow; detailWindow?: CapabilityWindow };
   "storage.kv": { quotaKb: number };
@@ -178,6 +206,45 @@ export interface WindowParams {
   days?: number;
 }
 
+/**
+ * `params` the engine reads for `location.segments` (1.4.0), besides the
+ * window params. `activityId`: only segments attributed to that activity
+ * (any overlap), applied before the row cap. Honoured only when the scope
+ * declares the `activity` field; otherwise, or when it is not a non-empty
+ * string, it is ignored.
+ */
+export interface LocationParams extends WindowParams {
+  activityId?: string;
+}
+
+/**
+ * One `location.segments` row as the engine hands it over (frozen), in start
+ * order, at most 24 per query: the newest 24 that overlap the window (and
+ * match `params.activityId`). Never an id, a geohash or a raw fix.
+ */
+export interface LocationSegment {
+  kind: "stay" | "journey";
+  /** Cut to the window. */
+  startMs: number;
+  /** Cut to the window (an open segment ends at the window's end). */
+  endMs: number;
+  centroid: { latitude: number; longitude: number } | null;
+  /** `precision: "path"` only: the stored path, at most 100 points, first and last kept. */
+  path?: { latitude: number; longitude: number }[];
+  /** Field `radius`. */
+  radiusM?: number | null;
+  /** Field `distance`. */
+  distanceM?: number | null;
+  /** Field `activity`: an opaque id, never a name. */
+  activityId?: string | null;
+  /** Field `activity`: the activity's colour as stored (`#rrggbb`), for `Swatch` or `Map`. */
+  activityColor?: string | null;
+  /** Field `segmentTimes`: the segment's own start, which may be before the window. */
+  startedAt?: number;
+  /** Field `segmentTimes`: the segment's own end; null while it is still open. */
+  endedAt?: number | null;
+}
+
 export interface CapabilityQuery {
   capability: CapabilityId;
   /**
@@ -242,6 +309,13 @@ export interface TimesliceWidgetContext {
   endMs: number;
   isCurrent: boolean;
   activityColor: string | null;
+  /**
+   * 1.4.0: the fragment's activity, an opaque id (never its name), for the
+   * `location.segments` `activityId` filter. A 1.4.0 engine always passes it
+   * (null when the fragment has none); optional so contexts built by hand
+   * still compile.
+   */
+  activityId?: string | null;
 }
 /**
  * Fixed for the life of one open detail sheet; `setParams` does not change it.
@@ -264,12 +338,35 @@ export interface SdkFormat {
   time: (ms: number) => string;
   date: (ms: number) => string;
   duration: (ms: number) => string;
+  /**
+   * 1.4.0: a distance in metres, in the user's measurement system:
+   * `distanceParts(meters, measurementSystem)` written with `number`
+   * ("850 m", "3.2 km", "12 km"; "900 ft", "2.0 mi"). Empty for a negative or
+   * non-finite value. A 1.4.0 engine always passes it; optional so formats
+   * built by hand (tests, a 1.3 host) still compile.
+   */
+  distance?: (meters: number) => string;
 }
 
 /** Colour is a token name, never a literal. */
 export type ColorToken = "text" | "muted" | "accent" | "success" | "warning" | "danger" | "activity";
 export type TextRole = "title" | "body" | "caption";
 export type IssueCode = "data-unexpected" | "render-failed" | "unsupported-size" | "press-invalid";
+
+/**
+ * `params` of `openFullscreenMap` (1.4.0). `dayOffset`: the day the map
+ * frames, relative to the anchor day (the fragment's day on the widget
+ * surface, `DetailContext.windowStartMs`'s day on the detail sheet), clamped
+ * like a `location.segments` `day` window (`[-6, 0]`). `segment`: the
+ * segment to focus on that day, its place in the day's rows in start order as
+ * a `day` window returns them (negative counts from the end). Both integers
+ * (truncated); anything else makes the press invalid. Absent: the map as a
+ * tap on today's thumbnail opens it.
+ */
+export interface FullscreenMapParams {
+  dayOffset?: number;
+  segment?: number;
+}
 
 /** Actions only the engine performs, with no extension code involved (1.0.0). */
 export type EngineAction = "openSystemSettings" | "close";
@@ -287,13 +384,19 @@ export type EngineAction = "openSystemSettings" | "close";
  * - `setParams`: detail sheet only. Replaces the sheet's params with `params`
  *   (no merge); the engine re-runs `request`, re-resolves with the window
  *   re-clamped, then `select`.
+ * - `openFullscreenMap` (1.4.0): widget and detail surfaces, and only for an
+ *   extension with `location.segments` declared and granted, on iOS. The
+ *   engine closes its sheet and pushes its own fullscreen map route
+ *   (`/extensions-map`), framed by `FullscreenMapParams`. The map is the
+ *   engine's screen: no extension code runs there.
  *
  * In sample mode every press is a no-op. A press that is malformed, or used on
  * the wrong surface, does nothing and the engine records `press-invalid`.
  */
 export type PressAction<P = unknown> =
   | { action: "openDetail"; params?: P }
-  | { action: "setParams"; params: P };
+  | { action: "setParams"; params: P }
+  | { action: "openFullscreenMap"; params?: FullscreenMapParams };
 
 /**
  * A colour that came from capability data, such as a calendar's
@@ -310,6 +413,46 @@ export type SwatchValue = ColorToken | DataColor | null | undefined;
  * are replaced from `vars`; an unknown placeholder stays as written.
  */
 export type SdkTranslate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** A point on the `Map` (1.0.0). */
+export interface MapPoint {
+  lat: number;
+  lng: number;
+}
+/**
+ * A dot (1.4.0), such as a stay's centroid or a journey's end. With
+ * `radiusM`, the engine also draws the circle and the camera fit includes it.
+ */
+export interface MapMarker extends MapPoint {
+  radiusM?: number;
+  color?: SwatchValue;
+}
+/** A line through `points` (1.4.0), drawn with a darker casing under it so a pale colour stays visible. */
+export interface MapRoute {
+  points: MapPoint[];
+  color?: SwatchValue;
+}
+/** What the camera frames (1.4.0). When that set is empty, everything. */
+export type MapFit = "all" | "markers" | "routes";
+/**
+ * The `Map` primitive's props. 1.0.0 had `points` only, which still works:
+ * without `markers` and `routes`, one point is drawn as a marker and two or
+ * more as one route. 1.4.0 adds `markers`, `routes`, `interactive` and
+ * `fit`. The engine reads them through `normalizeMapProps` (caps in
+ * `MAP_LIMITS`, colours as `Swatch` normalises them, an absent or undrawable
+ * colour drawing the `activity` token) and frames them with `mapFit` (stay
+ * radii included, at least `MAP_MIN_SPAN_M`).
+ */
+export interface MapProps {
+  points?: MapPoint[];
+  markers?: MapMarker[];
+  routes?: MapRoute[];
+  /** Default true: pan and zoom. False draws a still map, as today's timeslice thumbnail. */
+  interactive?: boolean;
+  /** Default "all". */
+  fit?: MapFit;
+  accessibilityLabel?: string;
+}
 
 export type ButtonProps =
   | { label: string; action: EngineAction; onPress?: never; disabled?: boolean }
@@ -334,8 +477,8 @@ export interface SdkUi {
   Swatch: ComponentType<{ color: SwatchValue; accessibilityLabel?: string }>;
   Bars: ComponentType<{ values: number[]; color?: ColorToken }>;
   Sparkline: ComponentType<{ values: number[]; color?: ColorToken }>;
-  /** iOS only; a native view, so extension code cannot create one. */
-  Map: ComponentType<{ points: { lat: number; lng: number }[] }>;
+  /** iOS only; a native view, so extension code cannot create one. Markers, routes, fit (1.4.0). */
+  Map: ComponentType<MapProps>;
   Empty: ComponentType<{ reasonKey: string }>;
   reportIssue: (code: IssueCode) => void;
 }
@@ -355,6 +498,8 @@ export interface ExtensionWidgetProps<T> {
    * `preferences?.key`.
    */
   preferences?: PreferenceValues;
+  /** 1.4.0: the device's measurement system, the switch `format.distance` and `pickUnit` use. Optional like `preferences`. */
+  measurementSystem?: MeasurementSystem;
   /**
    * Undefined unless the manifest says `hasDetail` and the mode is live. Kept
    * from 1.0.0; a user's tap reaches it only through a press
@@ -387,6 +532,8 @@ export interface ExtensionDetailProps<T, P = unknown> {
    * `preferences?.key`.
    */
   preferences?: PreferenceValues;
+  /** 1.4.0: the device's measurement system, the switch `format.distance` and `pickUnit` use. Optional like `preferences`. */
+  measurementSystem?: MeasurementSystem;
   close: () => void;
 }
 export interface ExtensionDetailSheet<T = unknown, P = unknown> {

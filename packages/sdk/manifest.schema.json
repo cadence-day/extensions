@@ -38,7 +38,7 @@
         "required": ["id", "scope", "reason"],
         "properties": {
           "id": { "$ref": "#/$defs/capabilityId" },
-          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both. Since SDK 1.2.0 the auth.oauth and network.fetch scopes are typed below; packages/check also applies the provider rules (registry, no sensor capability beside network.fetch, platforms [\"ios\"], the token data item)." },
+          "scope": { "type": "object", "description": "Per capability (SDK types CapabilityScope). Windowed capabilities take window and, since SDK 1.1.0, an optional detailWindow at least as wide; packages/check validates both. Since SDK 1.2.0 the auth.oauth and network.fetch scopes are typed below; packages/check also applies the provider rules (registry, no sensor capability beside network.fetch, platforms [\"ios\"], the token data item). Since SDK 1.4.0 location.segments also takes a day window and optional fields (a non-empty list of distinct locationField values), which need engine.sdk ^1.4.0." },
           "reason": { "type": "string", "minLength": 1, "maxLength": 120 },
           "optional": { "type": "boolean" }
         },
@@ -126,6 +126,7 @@
     }
   },
   "$defs": {
+    "locationField": { "enum": ["radius", "distance", "activity", "segmentTimes"], "description": "SDK 1.4.0: an extra location.segments field (radiusM, distanceM, activityId and activityColor, startedAt and endedAt)." },
     "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv", "auth.oauth", "network.fetch"] },
     "healthMetric": {
       "enum": ["heartRate", "steps", "activeEnergy", "sleep", "workouts", "mindfulMinutes", "distanceWalkingRunning", "distanceCycling", "flightsClimbed", "exerciseMinutes", "standHours", "restingHeartRate", "heartRateVariability"]

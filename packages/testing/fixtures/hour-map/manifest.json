@@ -1,0 +1,61 @@
+{
+  "contractVersion": 1,
+  "id": "hour-map",
+  "name": "Hour map",
+  "summary": "This hour's stays and journeys, and the day around them",
+  "icon": "map-trifold",
+  "version": "1.0.0",
+  "author": { "name": "Cadence", "kind": "cadence" },
+  "engine": { "sdk": "^1.4.0" },
+  "platforms": ["ios"],
+  "capabilities": [
+    {
+      "id": "location.segments",
+      "scope": {
+        "precision": "path",
+        "window": { "kind": "fragment" },
+        "detailWindow": { "kind": "day" },
+        "fields": ["radius", "distance", "activity", "segmentTimes"]
+      },
+      "reason": "Shows where you were in this hour, and that day's stays and journeys."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "map",
+      "titleKey": "widget.map.title",
+      "descriptionKey": "widget.map.description",
+      "sizes": ["half"],
+      "defaultSize": "half",
+      "requires": ["location.segments"],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": { "key": "day" },
+  "data": {
+    "items": [
+      {
+        "key": "location.segments",
+        "plain": "Where you stayed or moved, kept on this phone only",
+        "fields": ["kind", "start", "end", "centroid", "radius", "path", "distance", "timeslice"],
+        "store": "device-sqlite",
+        "encrypted": "file-protection",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": { "kind": "until-deleted" },
+        "deletable": true,
+        "exportable": true,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.map.title": "Hour map",
+      "widget.map.description": "Where you were this hour",
+      "detail.openMap": "Open map",
+      "segment.stay": "Stay",
+      "segment.journey": "Journey"
+    }
+  }
+}

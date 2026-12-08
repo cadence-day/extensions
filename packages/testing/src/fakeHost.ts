@@ -9,15 +9,19 @@
  * fake token the extension never sees, and answers the kill switch. Since
  * SDK 1.3.0 it applies preferences (`gates`: hidden widgets and cards, gated
  * metrics left out of queries; the read-only `preferences` prop) and presses
- * and formats Tier 1 cards (`metricCards`, `pressMetric`, `formatMetric`). No
- * app import and no react-native.
+ * and formats Tier 1 cards (`metricCards`, `pressMetric`, `formatMetric`).
+ * Since SDK 1.4.0 it projects the declared `location.segments` fields and
+ * the `activityId` filter, keeps the newest 24 segments like the engine,
+ * passes `format.distance` and `measurementSystem`, and records
+ * `openFullscreenMap` presses (`mapOpens`). No app import and no
+ * react-native.
  */
 import { createElement, type ComponentType, type ReactElement } from "react";
 import {
-  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, gateScope,
-  isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, windowFor,
+  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, formatDistance,
+  gateScope, isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, startOfLocalDay, windowFor,
   type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow, type ClosedGates,
-  type DetailContext, type EmptyReason, type ExtensionDefinition, type FetchRequest, type FetchResponse, type IssueCode,
+  type DetailContext, type EmptyReason, type ExtensionDefinition, type FetchRequest, type FetchResponse, type FullscreenMapParams, type IssueCode,
   type MeasurementSystem, type PreferenceValues, type PressOutcome, type SdkFormat, type SdkTranslate, type SdkUi, type Span,
   type Surface, type TimesliceMetricDefinition, type TimesliceWidgetContext, type WidgetSize, type WidgetState,
 } from "@cadence-day/extensions-sdk";
@@ -31,12 +35,20 @@ export const UI_NAMES = [
   "Empty", "Swatch",
 ] as const;
 
-export const fakeFormat: SdkFormat = {
-  number: (n, o) => `${n.toFixed(o?.digits ?? 0)}${o?.unit ? ` ${o.unit}` : ""}`,
-  time: (ms) => new Date(ms).toISOString().slice(11, 16),
-  date: (ms) => new Date(ms).toISOString().slice(0, 10),
-  duration: (ms) => `${Math.round(ms / 60000)} min`,
-};
+const fakeNumber: SdkFormat["number"] = (n, o) => `${n.toFixed(o?.digits ?? 0)}${o?.unit ? ` ${o.unit}` : ""}`;
+
+/** The fake host's `format` for a measurement system (SDK 1.4.0 `distance`: `formatDistance` over `number`, as the engine builds it). */
+export function createFakeFormat(measurementSystem: MeasurementSystem = "metric"): SdkFormat {
+  return Object.freeze({
+    number: fakeNumber,
+    time: (ms: number) => new Date(ms).toISOString().slice(11, 16),
+    date: (ms: number) => new Date(ms).toISOString().slice(0, 10),
+    duration: (ms: number) => `${Math.round(ms / 60000)} min`,
+    distance: (meters: number) => formatDistance(meters, measurementSystem, fakeNumber),
+  });
+}
+/** The metric `format` (the host's default). */
+export const fakeFormat: SdkFormat = createFakeFormat("metric");
 
 const HOUR_MS = 3_600_000;
 /** What the engine sets when nothing a widget or sheet asked for came back (it then never calls `select`). */
@@ -110,8 +122,23 @@ export interface FakeHostOptions {
    * with `setPreference`.
    */
   preferences?: Record<string, boolean>;
-  /** The device's measurement system, for a card's `{ metric, imperial }` unit (SDK 1.3.0). Default "metric". */
+  /**
+   * The device's measurement system, for a card's `{ metric, imperial }` unit
+   * (SDK 1.3.0), `format.distance` and the `measurementSystem` prop (1.4.0).
+   * Default "metric".
+   */
   measurementSystem?: MeasurementSystem;
+}
+
+/** One `openFullscreenMap` the engine carried out (SDK 1.4.0): it pushed its fullscreen map route with these. */
+export interface FakeMapOpen {
+  surface: Surface;
+  /** The anchor day's local midnight: the fragment's day (widget) or `DetailContext.windowStartMs`'s day (detail). */
+  anchorDayMs: number;
+  /** As `checkFullscreenMapParams` normalised them. */
+  params: FullscreenMapParams;
+  /** The local day the map frames: `startOfLocalDay(anchor, params.dayOffset ?? 0)`. */
+  dayStartMs: number;
 }
 
 export interface ResolveAt {
@@ -171,6 +198,16 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   ui.reportIssue = report;
   /** Every detail sheet opened, in order. */
   const details: FakeDetail[] = [];
+  const measurementSystem: MeasurementSystem = opts.measurementSystem ?? "metric";
+  const format = createFakeFormat(measurementSystem);
+  /** Every fullscreen map the engine pushed (SDK 1.4.0), in order. */
+  const mapOpens: FakeMapOpen[] = [];
+  /** `openFullscreenMap` is allowed: location.segments declared and granted (the fake engine has the map). */
+  const hasMap = declaredIds.has("location.segments") && granted.has("location.segments");
+  const openMap = (surface: Surface, anchorMs: number, params: FullscreenMapParams) => {
+    const anchorDayMs = startOfLocalDay(anchorMs);
+    mapOpens.push(Object.freeze({ surface, anchorDayMs, params, dayStartMs: startOfLocalDay(anchorMs, params.dayOffset ?? 0) }));
+  };
 
   /* ---------- preferences (SDK 1.3.0) ---------- */
   const stored: Record<string, boolean> = { ...(opts.preferences ?? {}) };
@@ -266,7 +303,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       const rows = projectHealthHours(src.healthHours ?? [], span, scope as CapabilityScope["health.hourly"]);
       return ready(rows.length ? rows : undefined);
     }
-    const segs = projectLocationSegments(src.locationSegments ?? [], span, scope as CapabilityScope["location.segments"]);
+    const segs = projectLocationSegments(src.locationSegments ?? [], span, scope as CapabilityScope["location.segments"], q.params ?? {});
     return ready(segs.length ? segs : undefined);
   }
 
@@ -381,7 +418,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       get closed() { return closed; },
       element: () =>
         createElement(sheet.Component, {
-          state, params, mode, ui, format: fakeFormat, t, preferences,
+          state, params, mode, ui, format, t, preferences, measurementSystem,
           setParams: (next: unknown) => detail.setParams(next),
           close: () => detail.close(),
         }),
@@ -392,9 +429,14 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         refresh();
       },
       press(action) {
-        const outcome = resolvePress(action, { surface: "detail", mode, hasDetail: false });
+        const outcome = resolvePress(action, { surface: "detail", mode, hasDetail: false, hasMap });
         if (outcome.kind === "invalid") report("press-invalid");
         if (outcome.kind === "setParams") detail.setParams(outcome.params);
+        if (outcome.kind === "openFullscreenMap") {
+          // The engine closes the sheet, then pushes its map route.
+          closed = true;
+          openMap("detail", context.windowStartMs, outcome.params);
+        }
         return outcome;
       },
       close() { closed = true; },
@@ -415,7 +457,9 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   const hasSheet = !!manifest.detailSheet && !!def.detailSheet;
 
   return {
-    ui, issues, t, resolve, details, now,
+    ui, issues, t, resolve, details, now, format, measurementSystem,
+    /** Every fullscreen map an `openFullscreenMap` press pushed (SDK 1.4.0), in order. */
+    mapOpens: mapOpens as readonly FakeMapOpen[],
     /** The values components receive as `preferences` (SDK 1.3.0): effective, frozen. */
     get preferences(): PreferenceValues { return preferences; },
     /** What the preferences that are off switch off: metrics, widgets and cards. */
@@ -453,8 +497,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       const card = cardOf(key);
       const r = roundMetric(value, card.precision);
       if (!r) return "";
-      const unit = pickUnit(card.unit, opts.measurementSystem ?? "metric");
-      return fakeFormat.number(r.value, { digits: r.digits, ...(unit ? { unit } : {}) });
+      const unit = pickUnit(card.unit, measurementSystem);
+      return format.number(r.value, { digits: r.digits, ...(unit ? { unit } : {}) });
     },
     /** The provider account: its state, every request the engine sent (with the header it added), refreshes. */
     provider: {
@@ -477,7 +521,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         ? widget.fixtures(o.seed ?? 1, size)
         : run(() => widget.request(o.ctx), (res) => widget.select(res, o.ctx), { surface: "widget", anchor, timeslice: o.ctx }).state;
       const open = hasDetail && mode === "live" ? (params?: unknown) => void openDetail({ context: o.ctx, params }) : undefined;
-      return createElement(widget.Component, { state, size, mode, ui, format: fakeFormat, t, preferences, openDetail: open });
+      return createElement(widget.Component, { state, size, mode, ui, format, t, preferences, measurementSystem, openDetail: open });
     },
     openDetail,
     /**
@@ -490,9 +534,10 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       if (gates.widgets.has(key)) return { outcome: { kind: "ignored" } };
       const outcome: PressOutcome = action === undefined
         ? (hasDetail ? (mode === "live" ? { kind: "openDetail", params: undefined } : { kind: "ignored" }) : { kind: "ignored" })
-        : resolvePress(action, { surface: "widget", mode, hasDetail });
+        : resolvePress(action, { surface: "widget", mode, hasDetail, hasMap });
       if (outcome.kind === "invalid") report("press-invalid");
       if (outcome.kind === "openDetail") return { outcome, detail: openDetail({ context: ctx, params: outcome.params }) };
+      if (outcome.kind === "openFullscreenMap") openMap("widget", ctx.startMs, outcome.params);
       return { outcome };
     },
   };

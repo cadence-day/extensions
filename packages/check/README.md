@@ -56,6 +56,19 @@ unknown keys (the JSON Schema's `additionalProperties: false`).
 The Tier 1 tables are copied from the SDK, like the host rules; a test keeps
 them equal to the SDK and to the JSON Schema.
 
+Since SDK 1.4.0 it validates the location map's scope.
+
+| Code | Rule |
+| --- | --- |
+| `scope-invalid` | `location.segments` `fields` is a non-empty list of distinct `radius`, `distance`, `activity`, `segmentTimes` |
+| `engine-too-old` | a `day` window or `detailWindow`, or `fields`, on `location.segments` need `engine.sdk` with a floor of 1.4.0 |
+
+`location.segments` now takes a `day` window. `capabilityWidenings` reports
+new `fields`. A `detailWindow` going from `lastDays` at the catalogue maximum
+(7) to `day` is not a widening: one day inside the same seven days. `LOCATION_FIELDS`
+is copied from the SDK; a test keeps it equal to the SDK and to the JSON
+Schema.
+
 Extracted from the app's incubation copy. Entry points: `.`
 (`dist/index.js`) and the `cadence-ext-check` bin (`dist/cli.js`).
 `npm run ext:manifest` and `npm run ext:scan` run it over every

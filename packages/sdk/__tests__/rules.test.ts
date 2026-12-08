@@ -10,8 +10,8 @@ const FRAG = { startMs: START, endMs: START + H };
 const NOW = new Date(2026, 2, 12, 15, 0).getTime();
 
 describe("contract version", () => {
-  it("is 1.3.0: additive over 1.2.0, so ^1.0.0, ^1.1.0 and ^1.2.0 extensions still resolve", () => {
-    expect(SDK_VERSION).toBe("1.3.0");
+  it("is 1.4.0: additive over 1.3.0, so ^1.0.0 to ^1.3.0 extensions still resolve", () => {
+    expect(SDK_VERSION).toBe("1.4.0");
     expect(CONTRACT_VERSION).toBe(1);
   });
 });
