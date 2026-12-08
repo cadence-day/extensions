@@ -1,6 +1,6 @@
 {
   "name": "@cadence-day/extensions-testing",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "description": "Fake host, fixtures and preview harness for extension tests.",
   "license": "Apache-2.0",
@@ -23,7 +23,7 @@
     "dist"
   ],
   "dependencies": {
-    "@cadence-day/extensions-sdk": "0.0.0"
+    "@cadence-day/extensions-sdk": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=18"
