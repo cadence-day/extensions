@@ -1,0 +1,65 @@
+{
+  "contractVersion": 1,
+  "id": "calendar",
+  "name": "Calendar",
+  "summary": "Your calendar events next to the hour you logged",
+  "icon": "calendar",
+  "version": "0.0.0",
+  "author": { "name": "Cadence", "kind": "cadence", "url": "https://github.com/cadence-day/extensions/tree/main/extensions/calendar" },
+  "engine": { "sdk": "^1.1.0" },
+  "platforms": ["ios"],
+  "flag": "deviceCalendar",
+  "capabilities": [
+    {
+      "id": "calendar.events",
+      "scope": { "fields": ["time", "title", "calendarColor"], "window": { "kind": "fragment" }, "detailWindow": { "kind": "day" } },
+      "reason": "Shows the events of the hour you open, and that day's agenda. Read live from your phone, never stored."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "calendar",
+      "titleKey": "widget.calendar.title",
+      "descriptionKey": "widget.calendar.description",
+      "sizes": ["flow"],
+      "defaultSize": "flow",
+      "requires": ["calendar.events"],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": { "key": "agenda" },
+  "data": {
+    "items": [
+      {
+        "key": "calendar.events",
+        "plain": "Your calendar events, read live from your phone and never stored",
+        "fields": ["time", "title", "calendarColor"],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": { "kind": "not-stored" },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.calendar.title": "Calendar",
+      "widget.calendar.description": "Events from your calendar during this hour",
+      "widget.calendar.more": "+{count} more",
+      "widget.calendar.label": "Calendar events in this hour",
+      "detail.agenda.title": "Agenda",
+      "detail.agenda.label": "Calendar agenda for {date}",
+      "detail.agenda.thisHour": "This hour",
+      "detail.agenda.none": "No events on this day",
+      "event.untitled": "—",
+      "event.time": "{start} – {end}",
+      "empty.noEvents": "No calendar events in this hour",
+      "detail.agenda.previous": "Previous day",
+      "detail.agenda.next": "Next day"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "widget.calendar.title": "Calendar",
+  "widget.calendar.description": "Events from your calendar during this hour",
+  "widget.calendar.more": "+{count} more",
+  "widget.calendar.label": "Calendar events in this hour",
+  "detail.agenda.title": "Agenda",
+  "detail.agenda.label": "Calendar agenda for {date}",
+  "detail.agenda.thisHour": "This hour",
+  "detail.agenda.none": "No events on this day",
+  "event.untitled": "—",
+  "event.time": "{start} – {end}",
+  "empty.noEvents": "No calendar events in this hour",
+  "detail.agenda.previous": "Previous day",
+  "detail.agenda.next": "Next day"
+}

@@ -23,11 +23,11 @@
     "check:scan": "node scripts/ci/ext-checks.mjs scan",
     "test:fake-host": "node scripts/ci/ext-checks.mjs fake-host",
     "dco": "node scripts/ci/dco-check.mjs",
-    "build": "npm run build -w packages/sdk && npm run build -w packages/testing && npm run build -w packages/check",
+    "build": "npm run build -w packages/sdk && npm run build -w packages/testing && npm run build -w packages/check && npm run build -w extensions --if-present",
     "changeset": "changeset",
     "release": "changeset publish",
     "release:guard": "node scripts/release/guard.mjs",
-    "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts"
+    "version-packages": "changeset version && node scripts/release/sync-manifest-versions.mjs && npm install --package-lock-only --ignore-scripts"
   },
   "devDependencies": {
     "@changesets/cli": "^2.29.0",
