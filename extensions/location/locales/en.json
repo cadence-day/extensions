@@ -1,0 +1,19 @@
+{
+  "widget.map.title": "Map",
+  "widget.map.description": "Where you were during this fragment",
+  "widget.map.label": "Map of where you were in this hour. Opens the day's journey",
+  "preference.showMap": "Show the map on a fragment",
+  "empty.noLocation": "No location in this hour",
+  "detail.journey.title": "This day",
+  "detail.journey.label": "Your journey on {date}",
+  "detail.journey.previousDay": "Previous day",
+  "detail.journey.nextDay": "Next day",
+  "detail.journey.previousSegment": "Previous segment",
+  "detail.journey.nextSegment": "Next segment",
+  "detail.journey.none": "No location on this day",
+  "detail.journey.thisHour": "This hour",
+  "segment.stay": "Stay",
+  "segment.journey": "Journey",
+  "segment.time": "{start} – {end}",
+  "segment.detail": "{time} · {duration}"
+}

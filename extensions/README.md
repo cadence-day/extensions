@@ -7,5 +7,4 @@ and published on its own version (outside the SDK's fixed group).
 | --- | --- | --- |
 | [`calendar`](calendar/README.md) | `@cadence-day/ext-calendar` | Calendar events in the hour (widget) and the day's agenda (detail sheet). The template for a new extension. |
 | [`health`](health/README.md) | `@cadence-day/ext-health` | One Tier 1 card per Health metric (13, no component) and seven days of a metric (detail sheet). The template for the zero-code route. |
-
-Location arrives in E3.
+| [`location`](location/README.md) | `@cadence-day/ext-location` | A map of the hour (widget, SDK `Map`) and the day's journey, segment by segment (detail sheet), gated by a preference. |
