@@ -29,8 +29,15 @@ export const CONTRACT_VERSION = 1 as const;
  * `TimesliceWidgetContext.activityId`, `format.distance` and the
  * `measurementSystem` prop. An extension that declares a location `day`
  * window or location `fields` declares `engine.sdk: "^1.4.0"`.
+ * 1.5.0 adds, without breaking 1.4.0: the optional manifest fields
+ * `author.email` (one plain address) and `reference` (one `https://` URL to
+ * the documentation of the service the extension is built on; a link only,
+ * never a network grant), the capability `links.open` and the press action
+ * `openLink` (`checkLinkUrl`). A manifest can never certify itself:
+ * certification is Cadence's, recorded in the app. An extension that uses
+ * any of them declares `engine.sdk: "^1.5.0"`.
  */
-export const SDK_VERSION = "1.4.0";
+export const SDK_VERSION = "1.5.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -43,7 +50,9 @@ export type CapabilityId =
   /** 1.2.0: sign in to one provider account (PRD §11.1). The token never reaches the extension. */
   | "auth.oauth"
   /** 1.2.0: declared HTTPS requests to that provider's hosts, made by the engine. */
-  | "network.fetch";
+  | "network.fetch"
+  /** 1.5.0: links the user taps, opened by the engine in its in-app browser, to declared hosts and path prefixes only. */
+  | "links.open";
 
 export type HealthMetric =
   | "heartRate" | "steps" | "activeEnergy" | "sleep" | "workouts" | "mindfulMinutes"
@@ -101,7 +110,25 @@ export type CapabilityScope = {
   "storage.kv": { quotaKb: number };
   "auth.oauth": OAuthScope;
   "network.fetch": FetchScope;
+  "links.open": LinksScope;
 };
+
+/**
+ * `links.open` (1.5.0). The hosts and path prefixes an `openLink` press may
+ * open. The engine opens a link only when the user taps it, in its in-app
+ * browser, never with a token or a cookie of Cadence's. Never queried.
+ */
+export interface LinksScope {
+  /** Non-empty; no host and prefix twice. */
+  hosts: LinkHostGrant[];
+}
+/** One place a link may point at. */
+export interface LinkHostGrant {
+  /** Exact lower-case DNS name; links are always `https:`. No scheme, port, path, IP address or wildcard. */
+  host: string;
+  /** Starts with "/". A link's path must equal it or continue it at a "/" boundary ("/activities/" covers "/activities/123"). */
+  pathPrefix: string;
+}
 
 /**
  * `auth.oauth` (1.2.0, PRD §11.1). At most one per extension (a capability is
@@ -368,6 +395,17 @@ export interface FullscreenMapParams {
   segment?: number;
 }
 
+/**
+ * `params` of `openLink` (1.5.0): one absolute URL, which `checkLinkUrl`
+ * accepts only when it is `https:`, its host is exactly a `links.open` host,
+ * its path is inside that host's `pathPrefix` at a segment boundary, it has no
+ * user info, port, query string or fragment, and it is at most
+ * `LINK_URL_MAX_CHARS` long. So a link can never carry data out in a query.
+ */
+export interface OpenLinkParams {
+  url: string;
+}
+
 /** Actions only the engine performs, with no extension code involved (1.0.0). */
 export type EngineAction = "openSystemSettings" | "close";
 
@@ -389,6 +427,11 @@ export type EngineAction = "openSystemSettings" | "close";
  *   engine closes its sheet and pushes its own fullscreen map route
  *   (`/extensions-map`), framed by `FullscreenMapParams`. The map is the
  *   engine's screen: no extension code runs there.
+ * - `openLink` (1.5.0): widget and detail surfaces, and only for an extension
+ *   with `links.open` declared and granted. The engine opens `params.url` in
+ *   its in-app browser. A link outside the grant, or any malformed
+ *   `openLink`, is ignored: nothing opens and nothing is recorded, so a probe
+ *   learns nothing.
  *
  * In sample mode every press is a no-op. A press that is malformed, or used on
  * the wrong surface, does nothing and the engine records `press-invalid`.
@@ -396,7 +439,8 @@ export type EngineAction = "openSystemSettings" | "close";
 export type PressAction<P = unknown> =
   | { action: "openDetail"; params?: P }
   | { action: "setParams"; params: P }
-  | { action: "openFullscreenMap"; params?: FullscreenMapParams };
+  | { action: "openFullscreenMap"; params?: FullscreenMapParams }
+  | { action: "openLink"; params: OpenLinkParams };
 
 /**
  * A colour that came from capability data, such as a calendar's
@@ -712,6 +756,19 @@ export interface DataDeclaration {
   items: CollectedItem[];
 }
 
+/**
+ * Who wrote the extension, shown in the gallery ("By <name>"). `kind` is
+ * what the author says; whether Cadence certified it is never in the
+ * manifest (a manifest can't certify itself): the app records it.
+ */
+export interface ExtensionAuthor {
+  name: string;
+  kind: "cadence" | "community";
+  url?: string;
+  /** 1.5.0: one plain address ("dev@example.com"), shown on the gallery's detail screen. */
+  email?: string;
+}
+
 export interface ExtensionManifest {
   contractVersion: typeof CONTRACT_VERSION;
   id: string;
@@ -719,7 +776,14 @@ export interface ExtensionManifest {
   summary: string;
   icon: string;
   version: string;
-  author: { name: string; kind: "cadence" | "community"; url?: string };
+  author: ExtensionAuthor;
+  /**
+   * 1.5.0: one `https://` URL to the documentation of the service or API the
+   * extension is built on, shown in the gallery as a "Reference" link. A link
+   * only: it grants no network access (`network.fetch` hosts stay the only
+   * hosts the engine calls) and no `links.open` host.
+   */
+  reference?: string;
   engine: { sdk: string };
   platforms: Platform[];
   flag?: string;

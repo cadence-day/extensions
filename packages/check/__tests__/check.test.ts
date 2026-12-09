@@ -5,7 +5,7 @@ import * as sdk from "@cadence-day/extensions-sdk";
 import { CAPABILITY_MAX_DAYS, OAUTH_PROVIDERS, SDK_VERSION } from "@cadence-day/extensions-sdk";
 import {
   capabilityWidenings, checkPackage, checkPackageJson, scanSources, sdkSatisfies, validateManifest, windowWidens, CAPABILITY_IDS,
-  LOCATION_DAY_SDK, LOCATION_FIELDS, MANIFEST_KEYS, METRIC_KEY, METRIC_LEGALITY, METRIC_LIMITS, METRIC_UNITS, PRESS_LIMITS, TIER1_PREFS_SDK, UNIT_PAIRS,
+  AUTHOR_REFERENCE_SDK, CERTIFICATION_KEYS, LOCATION_DAY_SDK, LOCATION_FIELDS, MANIFEST_KEYS, isPlainEmail, referenceProblem, METRIC_KEY, METRIC_LEGALITY, METRIC_LIMITS, METRIC_UNITS, PRESS_LIMITS, TIER1_PREFS_SDK, UNIT_PAIRS,
 } from "../src/index";
 
 const FIXTURES = join(__dirname, "../../testing/fixtures");
@@ -72,6 +72,9 @@ describe("fixture extensions (ported from the app gate test)", () => {
   });
   it("a well-formed SDK 1.3.0 extension (Tier 1 cards with detail, precision and a unit pair; gates) passes", () => {
     expect(checkPackage(loadPackage(join(FIXTURES, "hour-health")))).toEqual([]);
+  });
+  it("a well-formed SDK 1.5.0 extension (author.email, reference, links.open, openLink) passes", () => {
+    expect(checkPackage(loadPackage(join(FIXTURES, "links-peek")))).toEqual([]);
   });
   it("a well-formed SDK 1.4.0 extension (a location day window, location fields, Map markers and routes, openFullscreenMap) passes", () => {
     expect(checkPackage(loadPackage(join(FIXTURES, "hour-map")))).toEqual([]);
@@ -152,6 +155,11 @@ describe("every rule has a failing case", () => {
     ["metric-detail-invalid", "detail without a detail sheet", () => tier1((m) => { delete m.detailSheet; m.widgets[0].hasDetail = false; })],
     ["preference-gate-invalid", "a gate naming two targets", () => tier1((m) => { m.preferences[0].gates = [{ metric: "steps", card: "steps" }]; })],
     ["preference-gate-unknown", "a gate on an undeclared widget", () => tier1((m) => { m.preferences[3].gates = [{ widget: "map" }]; })],
+    ["author-email-invalid", "an author email with a display name", () => ({ ...clone(), engine: { sdk: "^1.5.0" }, author: { name: "x", kind: "community", email: "X <x@example.com>" } })],
+    ["reference-invalid", "an http: reference", () => ({ ...clone(), engine: { sdk: "^1.5.0" }, reference: "http://developers.example.com" })],
+    ["manifest-certification", "a manifest that certifies itself", () => ({ ...clone(), certified: true })],
+    ["engine-too-old", "a reference on an engine range below 1.5.0", () => ({ ...clone(), reference: "https://developers.example.com" })],
+    ["links-with-sensor-data", "links.open beside calendar.events", () => { const m = clone(); m.engine.sdk = "^1.5.0"; m.capabilities.push({ id: "links.open", scope: { hosts: [{ host: "www.example.com", pathPrefix: "/" }] }, reason: "x" }); return m; }],
   ];
   it.each(manifestCases)("%s: %s", (code, _name, make) => {
     expect(codes(validateManifest(make(), SDK_VERSION, { providers: OAUTH_PROVIDERS }))).toContain(code);
@@ -191,7 +199,7 @@ describe("every rule has a failing case", () => {
 
   it("the table covers every code the checker source can emit", () => {
     const src = readFileSync(join(__dirname, "../src/index.ts"), "utf8");
-    const emitted = new Set([...src.matchAll(/"((?:manifest|engine|capability|scope|widget|data|import|dynamic|network|banned|runtime|host|provider|oauth|fetch|metric|preference)-[a-z-]+)"/g)].map((m) => m[1]));
+    const emitted = new Set([...src.matchAll(/"((?:manifest|engine|capability|scope|widget|data|import|dynamic|network|banned|runtime|host|provider|oauth|fetch|metric|preference|author|reference|links)-[a-z-]+)"/g)].map((m) => m[1]));
     const covered = new Set([...manifestCases.map((c) => c[0]), ...sourceCases.map((c) => c[0]), "runtime-dependency"]);
     expect([...emitted].filter((c) => !covered.has(c))).toEqual([]);
   });
@@ -524,7 +532,7 @@ describe("unknown keys (SDK 1.3.0: the checker matches the schema's additionalPr
   it("refuses unknown keys at the top and in author, engine, capabilities, widgets, detailSheet and preferences", () => {
     expect(unknown({ ...clone(), extra: 1 })).toEqual([{ code: "manifest-unknown-key", message: 'unknown top-level key "extra"', path: "extra" }]);
     const cases: ((m: any) => void)[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
-      (m) => { m.author.email = "x"; },
+      (m) => { m.author.twitter = "x"; },
       (m) => { m.engine.node = ">=22"; },
       (m) => { m.capabilities[0].why = "x"; },
       (m) => { m.widgets[0].component = "X"; },
@@ -719,5 +727,195 @@ describe("the checker's copies of the SDK 1.3.0 rules agree with the SDK and the
     const scoped = (metrics: string[]) => codes(validateManifest(tier1((m) => { cap(m, "health.hourly").scope.metrics = metrics; }), SDK_VERSION));
     expect(scoped(schema.$defs.healthMetric.enum)).toEqual([]);
     expect(scoped([...schema.$defs.healthMetric.enum, "mood"])).toEqual(["scope-invalid"]);
+  });
+});
+
+describe("SDK 1.5.0: author.email, reference, no self-certification, links.open", () => {
+  const LINKS = json(join(FIXTURES, "links-peek", "manifest.json"));
+  /** The links-peek fixture manifest (SDK 1.5.0), changed by `edit`. */
+  const links = (edit: (m: any) => void = () => {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const m = JSON.parse(JSON.stringify(LINKS));
+    edit(m);
+    return m;
+  };
+  const lcodes = (m: unknown) => codes(validateManifest(m, SDK_VERSION));
+
+  it("accepts the fixture, and every field is optional", () => {
+    expect(lcodes(links())).toEqual([]);
+    expect(lcodes(links((m) => { delete m.author.email; delete m.reference; }))).toEqual([]);
+  });
+
+  describe("author.email: one plain address", () => {
+    const good = ["dev@example.com", "bruno.adam+ext@cadence.day", "a_b-c@sub.Example.org", "x@a.io"];
+    const bad = [
+      "", "dev", "@example.com", "dev@", "dev@@example.com", "a@b@example.com", "Dev <dev@example.com>", "mailto:dev@example.com",
+      "dev@example", "dev@localhost", "dev@192.168.0.1", "dev@[127.0.0.1]", "dev @example.com", "dev@exa mple.com", "\"dev\"@example.com",
+      "dev..x@example.com", ".dev@example.com", "dev.@example.com", "dev@-example.com", "dev@example.com\n", `${"a".repeat(65)}@example.com`,
+      `a@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.${"e".repeat(60)}.com`, 42, null, ["dev@example.com"],
+    ];
+    it.each(good)("accepts %j", (email) => {
+      expect(lcodes(links((m) => { m.author.email = email; }))).toEqual([]);
+    });
+    it.each(bad)("refuses %j", (email) => {
+      expect(lcodes(links((m) => { m.author.email = email; }))).toEqual(["author-email-invalid"]);
+    });
+  });
+
+  describe("reference: one https:// URL, a link only", () => {
+    const good = ["https://developers.strava.com", "https://developers.strava.com/", "https://developers.strava.com/docs/reference/#api-Activities", "https://example.com/a?b=c"];
+    const bad: [unknown, string][] = [
+      ["http://developers.strava.com", "https:"],
+      ["HTTPS://developers.strava.com", "https:"],
+      ["ftp://developers.strava.com", "https:"],
+      ["javascript:alert(1)", "https:"],
+      ["data:text/html,hi", "https:"],
+      ["developers.strava.com", "absolute"],
+      ["//developers.strava.com", "absolute"],
+      ["Strava docs", "whitespace"],
+      ["https://me@developers.strava.com", "credentials"],
+      ["https://me:pw@developers.strava.com/docs", "credentials"],
+      ["https://developers.strava.com:8443/", "port"],
+      ["https://localhost/docs", "fully qualified"],
+      ["https://10.0.0.1/docs", "IP address"],
+      ["https://Developers.Strava.com", "lower case"],
+      ["https:developers.strava.com", "absolute"],
+      ["https://", "non-empty"],
+      ["https://developers.strava.com/ docs", "whitespace"],
+      [`https://example.com/${"a".repeat(2048)}`, "2048"],
+      ["", "non-empty"],
+      [42, "non-empty"],
+    ];
+    it.each(good)("accepts %j", (url) => {
+      expect(lcodes(links((m) => { m.reference = url; }))).toEqual([]);
+    });
+    it.each(bad)("refuses %j (%s)", (url, why) => {
+      const f = validateManifest(links((m) => { m.reference = url; }), SDK_VERSION);
+      expect(codes(f)).toEqual(["reference-invalid"]);
+      expect(f[0]!.message).toContain(why);
+    });
+    it("grants no network.fetch host and no links.open host", () => {
+      const m = links((x) => { x.reference = "https://developers.example.com/docs"; });
+      expect(m.capabilities.some((c: { id: string }) => c.id === "network.fetch")).toBe(false);
+      expect(cap(m, "links.open").scope.hosts.map((h: { host: string }) => h.host)).toEqual(["www.example.com"]);
+    });
+  });
+
+  describe("a manifest can't certify itself", () => {
+    it.each(CERTIFICATION_KEYS)("refuses %s at the top level, in author, and nested in a capability", (k) => {
+      expect(lcodes(links((m) => { m[k] = true; }))).toEqual(["manifest-unknown-key", "manifest-certification"]);
+      expect(lcodes(links((m) => { m.author[k] = "Cadence"; }))).toEqual(["manifest-unknown-key", "manifest-certification"]);
+      const nested = validateManifest(links((m) => { m.data.items = [{ ...m.data.items[0], key: "x", plain: "x", fields: [], store: "device-memory", sync: "device-only", appPrivacy: [], [k]: true }]; }), SDK_VERSION);
+      expect(nested.filter((f) => f.code === "manifest-certification").map((f) => f.path)).toEqual([`data.items[0].${k}`]);
+    });
+    it("leaves the extension's own locale keys alone", () => {
+      expect(lcodes(links((m) => { m.locales.en.verified = "Verified"; m.locales.en.certified = "Certified"; }))).toEqual([]);
+    });
+    it("the JSON Schema has no certification field and refuses extra keys at the top and in author", () => {
+      const schema = json(join(SDK_DIR, "manifest.schema.json"));
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.properties.author.additionalProperties).toBe(false);
+      for (const k of CERTIFICATION_KEYS) {
+        expect(schema.properties).not.toHaveProperty(k);
+        expect(schema.properties.author.properties).not.toHaveProperty(k);
+      }
+      expect(Object.keys(schema.properties.author.properties).sort()).toEqual(["email", "kind", "name", "url"]);
+      expect(schema.properties.reference.pattern.startsWith("^https://")).toBe(true);
+    });
+  });
+
+  describe("links.open scope", () => {
+    const withHosts = (hosts: unknown) => links((m) => { cap(m, "links.open").scope = { hosts }; });
+    it("accepts exact hosts with clean prefixes", () => {
+      expect(lcodes(withHosts([{ host: "www.example.com", pathPrefix: "/" }, { host: "linear.app", pathPrefix: "/issue" }]))).toEqual([]);
+    });
+    it.each([
+      [{ host: "*.example.com", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "https://www.example.com", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "www.example.com:443", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "WWW.example.com", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "10.0.0.1", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "localhost", pathPrefix: "/" }, "host-invalid"],
+      [{ host: "www.example.com", pathPrefix: "activities/" }, "scope-invalid"],
+      [{ host: "www.example.com", pathPrefix: "/a/../b/" }, "scope-invalid"],
+      [{ host: "www.example.com", pathPrefix: "/a?b" }, "scope-invalid"],
+      [{ host: "www.example.com", pathPrefix: "/a#b" }, "scope-invalid"],
+      [{ host: "www.example.com" }, "scope-invalid"],
+      [{ host: "www.example.com", pathPrefix: "/", methods: ["GET"] }, "scope-invalid"],
+      ["www.example.com", "scope-invalid"],
+    ])("refuses %j", (h, code) => {
+      expect(lcodes(withHosts([h]))).toEqual([code]);
+    });
+    it("refuses an empty list, a missing list, an extra scope key and a repeated grant", () => {
+      expect(lcodes(withHosts([]))).toEqual(["scope-invalid"]);
+      expect(lcodes(links((m) => { cap(m, "links.open").scope = {}; }))).toEqual(["scope-invalid"]);
+      expect(lcodes(links((m) => { cap(m, "links.open").scope.query = true; }))).toEqual(["scope-invalid"]);
+      const g = { host: "www.example.com", pathPrefix: "/a/" };
+      expect(lcodes(withHosts([g, g]))).toEqual(["scope-invalid"]);
+    });
+    it.each(["health.hourly", "location.segments", "calendar.events"])("refuses links.open beside %s", (id) => {
+      const scopes: Record<string, object> = {
+        "health.hourly": { metrics: ["steps"], window: { kind: "fragment" } },
+        "location.segments": { precision: "place", window: { kind: "fragment" } },
+        "calendar.events": { fields: ["time"], window: { kind: "fragment" } },
+      };
+      expect(lcodes(links((m) => { m.capabilities.push({ id, scope: scopes[id], reason: "x" }); }))).toEqual(["links-with-sensor-data"]);
+    });
+    it("is allowed beside the provider capabilities (the Strava case)", () => {
+      const m = provider((x) => {
+        x.engine.sdk = "^1.5.0";
+        x.capabilities.push({ id: "links.open", scope: { hosts: [{ host: "www.strava.com", pathPrefix: "/activities/" }] }, reason: "Opens an activity on Strava when you tap View on Strava." });
+      });
+      expect(pcodes(m)).toEqual([]);
+    });
+  });
+
+  describe("engine floor", () => {
+    it.each([
+      ["author.email", (m: any) => { delete m.reference; m.capabilities = m.capabilities.filter((c: { id: string }) => c.id !== "links.open"); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+      ["reference", (m: any) => { delete m.author.email; m.capabilities = m.capabilities.filter((c: { id: string }) => c.id !== "links.open"); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+      ["links.open", (m: any) => { delete m.author.email; delete m.reference; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ])("%s needs engine.sdk ^1.5.0", (_what, keep) => {
+      expect(lcodes(links((m) => { keep(m); m.engine.sdk = "^1.4.0"; }))).toEqual(["engine-too-old"]);
+      expect(lcodes(links((m) => { keep(m); m.engine.sdk = "^1.5.0"; }))).toEqual([]);
+    });
+    it("a manifest with none of them keeps its floor", () => {
+      expect(lcodes(links((m) => { delete m.author.email; delete m.reference; m.capabilities = m.capabilities.filter((c: { id: string }) => c.id !== "links.open"); m.engine.sdk = "^1.0.0"; }))).toEqual([]);
+    });
+    it("names the 1.5.0 floor", () => {
+      expect(AUTHOR_REFERENCE_SDK).toBe("1.5.0");
+      expect(SDK_VERSION).toBe("1.5.0");
+    });
+  });
+
+  describe("capability diff", () => {
+    const what = (a: unknown, b: unknown) => capabilityWidenings(a, b).map((w) => `${w.capability}:${w.what}`);
+    const L = (...hosts: object[]) => ({ capabilities: [{ id: "links.open", scope: { hosts } }] });
+    const A = { host: "www.strava.com", pathPrefix: "/activities/" };
+    it("adding links.open is a new capability", () => {
+      expect(what({ capabilities: [] }, L(A))).toEqual(["links.open:new-capability"]);
+    });
+    it("a new host or a wider prefix widens", () => {
+      expect(what(L(A), L(A, { host: "linear.app", pathPrefix: "/" }))).toEqual(["links.open:hosts"]);
+      expect(what(L(A), L({ ...A, pathPrefix: "/" }))).toEqual(["links.open:pathPrefix"]);
+      expect(what(L(A), L({ ...A, pathPrefix: "/athletes/" }))).toEqual(["links.open:pathPrefix"]);
+      expect(what(L(A), L({ ...A, pathPrefix: "/activitiesX/" }))).toEqual(["links.open:pathPrefix"]);
+    });
+    it("the same grant, a narrower prefix or fewer hosts narrow", () => {
+      expect(what(L(A), L(A))).toEqual([]);
+      expect(what(L(A), L({ ...A, pathPrefix: "/activities/123" }))).toEqual([]);
+      expect(what(L(A, { host: "linear.app", pathPrefix: "/" }), L(A))).toEqual([]);
+    });
+  });
+
+  describe("the checker's copies agree with the SDK", () => {
+    const inputs: unknown[] = [
+      "dev@example.com", "Dev <dev@example.com>", "dev@example", "dev@10.0.0.1", "bruno@cadence.day", "a..b@example.com", "", 1, null,
+      "https://developers.strava.com", "http://developers.strava.com", "https://me@example.com", "https://example.com:1/", "example.com",
+      "https://EXAMPLE.com", "https://example.com/a b", "javascript:x", `https://example.com/${"a".repeat(2100)}`,
+    ];
+    it.each(inputs)("%j", (v) => {
+      expect(isPlainEmail(v)).toBe(sdk.isPlainEmail(v));
+      expect(referenceProblem(v)).toBe(sdk.referenceProblem(v));
+    });
   });
 });

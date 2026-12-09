@@ -13,7 +13,11 @@
  * Since SDK 1.4.0 it projects the declared `location.segments` fields and
  * the `activityId` filter, keeps the newest 24 segments like the engine,
  * passes `format.distance` and `measurementSystem`, and records
- * `openFullscreenMap` presses (`mapOpens`). No app import and no
+ * `openFullscreenMap` presses (`mapOpens`). Since SDK 1.5.0 it carries out
+ * `openLink` presses against the granted `links.open` hosts (`linkOpens`;
+ * anything outside them is ignored, as in the engine) and shows what the
+ * gallery reads from the manifest (`about`: author, email, reference; never a
+ * certification, which only the app grants). No app import and no
  * react-native.
  */
 import { createElement, type ComponentType, type ReactElement } from "react";
@@ -21,7 +25,7 @@ import {
   CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, formatDistance,
   gateScope, isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, startOfLocalDay, windowFor,
   type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow, type ClosedGates,
-  type DetailContext, type EmptyReason, type ExtensionDefinition, type FetchRequest, type FetchResponse, type FullscreenMapParams, type IssueCode,
+  type DetailContext, type EmptyReason, type ExtensionAuthor, type ExtensionDefinition, type LinkHostGrant, type FetchRequest, type FetchResponse, type FullscreenMapParams, type IssueCode,
   type MeasurementSystem, type PreferenceValues, type PressOutcome, type SdkFormat, type SdkTranslate, type SdkUi, type Span,
   type Surface, type TimesliceMetricDefinition, type TimesliceWidgetContext, type WidgetSize, type WidgetState,
 } from "@cadence-day/extensions-sdk";
@@ -141,6 +145,28 @@ export interface FakeMapOpen {
   dayStartMs: number;
 }
 
+/** One `openLink` the engine carried out (SDK 1.5.0): it opened `url` in its in-app browser. */
+export interface FakeLinkOpen {
+  surface: Surface;
+  /** As `checkLinkUrl` accepted it: https, a declared host, inside its prefix, no query or fragment. */
+  url: string;
+}
+
+/**
+ * What the gallery's detail screen reads from the manifest (SDK 1.5.0):
+ * "By <author.name>", the author's email, and the "Reference" link. Whether
+ * Cadence certified the extension is not here: the app records it, never the
+ * manifest.
+ */
+export interface FakeAbout {
+  id: string;
+  name: string;
+  summary: string;
+  author: Readonly<ExtensionAuthor>;
+  /** A link only: it grants no network access. */
+  reference: string | null;
+}
+
 export interface ResolveAt {
   surface?: Surface;
   /** The fragment (widget) or the detail context's window. Default: the hour before `now`. */
@@ -204,6 +230,13 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   const mapOpens: FakeMapOpen[] = [];
   /** `openFullscreenMap` is allowed: location.segments declared and granted (the fake engine has the map). */
   const hasMap = declaredIds.has("location.segments") && granted.has("location.segments");
+  /** Every link the engine opened (SDK 1.5.0), in order. */
+  const linkOpens: FakeLinkOpen[] = [];
+  /** The `links.open` hosts, when declared and granted (SDK 1.5.0); otherwise every `openLink` is ignored. */
+  const links: readonly LinkHostGrant[] | undefined = declaredIds.has("links.open") && granted.has("links.open")
+    ? (declared.find((c) => c.id === "links.open")?.scope as CapabilityScope["links.open"] | undefined)?.hosts
+    : undefined;
+  const openLink = (surface: Surface, url: string) => void linkOpens.push(Object.freeze({ surface, url }));
   const openMap = (surface: Surface, anchorMs: number, params: FullscreenMapParams) => {
     const anchorDayMs = startOfLocalDay(anchorMs);
     mapOpens.push(Object.freeze({ surface, anchorDayMs, params, dayStartMs: startOfLocalDay(anchorMs, params.dayOffset ?? 0) }));
@@ -284,7 +317,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     if (opts.disabled) return { ok: false, reason: "unavailable.disabled" };
     if (opts.data && id in opts.data) return ready(structuredClone((opts.data as Record<string, unknown>)[id]));
     if (id === "network.fetch") return fetchOne(q);
-    if (id === "auth.oauth") return EMPTY; // never queried: the token stays in the engine
+    if (id === "auth.oauth" || id === "links.open") return EMPTY; // never queried: the token stays in the engine; links are presses
     const src = opts.sources;
     if (!src) return EMPTY;
     if (id === "timeslice.context") {
@@ -429,7 +462,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         refresh();
       },
       press(action) {
-        const outcome = resolvePress(action, { surface: "detail", mode, hasDetail: false, hasMap });
+        const outcome = resolvePress(action, { surface: "detail", mode, hasDetail: false, hasMap, links });
+        if (outcome.kind === "openLink") openLink("detail", outcome.url);
         if (outcome.kind === "invalid") report("press-invalid");
         if (outcome.kind === "setParams") detail.setParams(outcome.params);
         if (outcome.kind === "openFullscreenMap") {
@@ -460,6 +494,16 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     ui, issues, t, resolve, details, now, format, measurementSystem,
     /** Every fullscreen map an `openFullscreenMap` press pushed (SDK 1.4.0), in order. */
     mapOpens: mapOpens as readonly FakeMapOpen[],
+    /** Every link an `openLink` press opened (SDK 1.5.0), in order. An ignored press adds nothing. */
+    linkOpens: linkOpens as readonly FakeLinkOpen[],
+    /** What the gallery's detail screen reads from the manifest (SDK 1.5.0). */
+    about: Object.freeze({
+      id: manifest.id,
+      name: manifest.name,
+      summary: manifest.summary,
+      author: Object.freeze({ ...manifest.author }),
+      reference: manifest.reference ?? null,
+    }) as Readonly<FakeAbout>,
     /** The values components receive as `preferences` (SDK 1.3.0): effective, frozen. */
     get preferences(): PreferenceValues { return preferences; },
     /** What the preferences that are off switch off: metrics, widgets and cards. */
@@ -534,10 +578,11 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       if (gates.widgets.has(key)) return { outcome: { kind: "ignored" } };
       const outcome: PressOutcome = action === undefined
         ? (hasDetail ? (mode === "live" ? { kind: "openDetail", params: undefined } : { kind: "ignored" }) : { kind: "ignored" })
-        : resolvePress(action, { surface: "widget", mode, hasDetail, hasMap });
+        : resolvePress(action, { surface: "widget", mode, hasDetail, hasMap, links });
       if (outcome.kind === "invalid") report("press-invalid");
       if (outcome.kind === "openDetail") return { outcome, detail: openDetail({ context: ctx, params: outcome.params }) };
       if (outcome.kind === "openFullscreenMap") openMap("widget", ctx.startMs, outcome.params);
+      if (outcome.kind === "openLink") openLink("widget", outcome.url);
       return { outcome };
     },
   };

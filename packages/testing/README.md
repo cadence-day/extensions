@@ -3,7 +3,7 @@
 A fake engine host for extension tests: `createFakeHost(definition, options)`
 resolves only declared and granted capabilities, supplies `ui` and `format`,
 and builds the element the real host would render. Synthetic fixtures live in
-`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0, `hour-map` 1.4.0; the `bad-*`
+`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0, `hour-map` 1.4.0, `links-peek` 1.5.0; the `bad-*`
 fixtures are for `packages/check` tests). Fixtures are not in the npm package.
 
 Since SDK contract 1.1.0 it runs the engine's rules, not just the extension:
@@ -64,6 +64,11 @@ Since SDK 1.3.0 it applies preferences and drives Tier 1 cards
   and the unit `pickUnit` chooses for `measurementSystem` (`"metric"`
   default, `"us"`, `"uk"`).
 - A `lastDays` `detailWindow` ends on the detail day, as in the engine.
+
+Since SDK 1.5.0 it carries out `openLink` presses against the granted
+`links.open` hosts and records them in `linkOpens` (anything outside the grant
+is ignored, as in the engine), and `about` shows what the gallery reads from
+the manifest: author, email, reference, never a certification.
 
 Since SDK 1.4.0 it plays the map and the segment fields
 (`fixtures/hour-map` is the example):

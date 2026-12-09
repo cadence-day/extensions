@@ -69,6 +69,21 @@ new `fields`. A `detailWindow` going from `lastDays` at the catalogue maximum
 is copied from the SDK; a test keeps it equal to the SDK and to the JSON
 Schema.
 
+Since SDK 1.5.0 it validates the gallery fields and `links.open`.
+
+| Code | Rule |
+| --- | --- |
+| `author-email-invalid` | `author.email` is one plain address (`isPlainEmail`) |
+| `reference-invalid` | `reference` is an `https://` URL: not `http:` or another scheme, no credentials, no port, a clean host, no whitespace, at most 2048 characters |
+| `manifest-certification` | no `certified`, `certifiedBy` or `verified` key anywhere outside `locales`: a manifest can't certify itself |
+| `scope-invalid`, `host-invalid` | `links.open` `hosts` is a non-empty list of `{ host, pathPrefix }`, each host exact (as for `network.fetch`), each prefix clean, none twice |
+| `links-with-sensor-data` | no `health.hourly`, `location.segments` or `calendar.events` beside `links.open` |
+| `engine-too-old` | `author.email`, `reference` or `links.open` need `engine.sdk` with a floor of 1.5.0 |
+
+`capabilityWidenings` reports, for `links.open`, a new host (`hosts`) and a
+prefix outside an approved one (`pathPrefix`). `isPlainEmail` and
+`referenceProblem` are copied from the SDK; a test keeps them equal.
+
 Extracted from the app's incubation copy. Entry points: `.`
 (`dist/index.js`) and the `cadence-ext-check` bin (`dist/cli.js`).
 `npm run ext:manifest` and `npm run ext:scan` run it over every
