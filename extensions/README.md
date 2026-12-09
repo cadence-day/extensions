@@ -8,3 +8,4 @@ and published on its own version (outside the SDK's fixed group).
 | [`calendar`](calendar/README.md) | `@cadence-day/ext-calendar` | Calendar events in the hour (widget) and the day's agenda (detail sheet). The template for a new extension. |
 | [`health`](health/README.md) | `@cadence-day/ext-health` | One Tier 1 card per Health metric (13, no component) and seven days of a metric (detail sheet). The template for the zero-code route. |
 | [`location`](location/README.md) | `@cadence-day/ext-location` | A map of the fragment (widget, SDK `Map`; a tap opens the full-screen map) and the day's journey, segment by segment (detail sheet), gated by a preference. |
+| [`strava`](strava/README.md) | `@cadence-day/ext-strava` | Strava activities that started in the fragment (widget) and the seven days ending on its day (detail sheet). The reference for a provider extension: `auth.oauth`, `network.fetch`, `links.open`. |

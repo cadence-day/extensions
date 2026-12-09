@@ -1,0 +1,179 @@
+{
+  "contractVersion": 1,
+  "id": "strava",
+  "name": "Strava",
+  "summary": "Your Strava activities next to the fragments you log",
+  "icon": "bicycle",
+  "version": "0.0.0",
+  "author": {
+    "name": "Bruno Adam",
+    "email": "bruno@cadence.day",
+    "kind": "community"
+  },
+  "reference": "https://developers.strava.com",
+  "engine": {
+    "sdk": "^1.5.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "flag": "strava",
+  "capabilities": [
+    {
+      "id": "auth.oauth",
+      "scope": {
+        "provider": "strava",
+        "scopes": [
+          "activity:read"
+        ],
+        "pkce": "S256",
+        "flow": "broker"
+      },
+      "reason": "Reads the Strava activities you can see. It can't change anything in Strava."
+    },
+    {
+      "id": "network.fetch",
+      "scope": {
+        "hosts": [
+          {
+            "host": "www.strava.com",
+            "pathPrefix": "/api/v3/",
+            "methods": [
+              "GET"
+            ]
+          }
+        ],
+        "maxResponseKb": 256,
+        "perHour": 30
+      },
+      "reason": "Asks Strava for your activities in a fragment and in the seven days before it."
+    },
+    {
+      "id": "links.open",
+      "scope": {
+        "hosts": [
+          {
+            "host": "www.strava.com",
+            "pathPrefix": "/activities/"
+          }
+        ]
+      },
+      "reason": "Opens an activity on strava.com when you tap View on Strava."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "activities",
+      "titleKey": "widget.activities.title",
+      "descriptionKey": "widget.activities.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": {
+    "key": "activities"
+  },
+  "data": {
+    "items": [
+      {
+        "key": "oauth.token",
+        "plain": "Your Strava sign-in, kept in this iPhone's Keychain and never on Cadence's servers",
+        "fields": [
+          "access_token",
+          "refresh_token",
+          "expires_at",
+          "scope"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "strava.activities",
+        "plain": "Your Strava activities (name, sport, start time, moving time, distance), read live from Strava when you open a fragment, shown only to you, never stored",
+        "fields": [
+          "id",
+          "name",
+          "sport_type",
+          "start_date",
+          "moving_time",
+          "distance"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.activities.title": "Activities",
+      "widget.activities.description": "Strava activities you started in this fragment",
+      "widget.activities.label": "Strava activities started in this fragment",
+      "widget.activities.more": "+{count} more",
+      "detail.activities.title": "Strava activities",
+      "detail.activities.label": "Strava activities, seven days ending {date}",
+      "detail.activities.week": "Seven days",
+      "detail.activities.day": "{date}",
+      "detail.activities.dayNone": "No activities on this day",
+      "detail.activities.previous": "Previous day",
+      "detail.activities.next": "Next day",
+      "detail.activities.totals": "{count} · {time}",
+      "detail.activities.totalsDistance": "{count} · {time} · {distance}",
+      "detail.activities.count.one": "1 activity",
+      "detail.activities.count.other": "{count} activities",
+      "detail.activities.rest": "—",
+      "activity.untitled": "Untitled activity",
+      "activity.detail": "{sport} · {time}",
+      "activity.detailDistance": "{sport} · {time} · {distance}",
+      "activity.view": "View on Strava",
+      "attribution": "Powered by Strava",
+      "empty.none": "No Strava activity started in this fragment",
+      "empty.notConnected": "Connect Strava in Settings, Extensions, to see your activities here",
+      "empty.rateLimited": "Strava is busy right now. Your activities will show again in a few minutes",
+      "sport.Ride": "Ride",
+      "sport.Run": "Run",
+      "sport.Walk": "Walk",
+      "sport.Hike": "Hike",
+      "sport.Swim": "Swim",
+      "sport.TrailRun": "Trail run",
+      "sport.VirtualRide": "Virtual ride",
+      "sport.VirtualRun": "Virtual run",
+      "sport.MountainBikeRide": "Mountain bike ride",
+      "sport.GravelRide": "Gravel ride",
+      "sport.EBikeRide": "E-bike ride",
+      "sport.WeightTraining": "Weight training",
+      "sport.Workout": "Workout",
+      "sport.Yoga": "Yoga",
+      "sport.Rowing": "Rowing",
+      "sport.AlpineSki": "Alpine ski",
+      "sport.NordicSki": "Nordic ski",
+      "sport.Snowboard": "Snowboard",
+      "sport.Kayaking": "Kayaking",
+      "sport.Elliptical": "Elliptical",
+      "sport.StairStepper": "Stair stepper",
+      "sport.RockClimbing": "Rock climbing"
+    }
+  }
+}
