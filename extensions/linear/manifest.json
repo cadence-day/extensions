@@ -1,0 +1,140 @@
+{
+  "contractVersion": 1,
+  "id": "linear",
+  "name": "Linear",
+  "summary": "Your Linear issues started and completed in the fragments you log",
+  "icon": "list-checks",
+  "version": "0.0.0",
+  "author": {
+    "name": "Bruno Adam",
+    "email": "bruno@cadence.day",
+    "kind": "community"
+  },
+  "reference": "https://linear.app/developers",
+  "engine": {
+    "sdk": "^1.5.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "flag": "extensions",
+  "capabilities": [
+    {
+      "id": "auth.oauth",
+      "scope": {
+        "provider": "linear",
+        "scopes": [
+          "read"
+        ],
+        "pkce": "S256",
+        "flow": "broker"
+      },
+      "reason": "Reads the Linear issues assigned to you. It can't change anything in Linear."
+    },
+    {
+      "id": "network.fetch",
+      "scope": {
+        "hosts": [
+          {
+            "host": "api.linear.app",
+            "pathPrefix": "/graphql",
+            "methods": [
+              "POST"
+            ],
+            "graphql": "query-only"
+          }
+        ],
+        "maxResponseKb": 64,
+        "perHour": 60
+      },
+      "reason": "Asks Linear which of your issues were started or completed in a fragment."
+    },
+    {
+      "id": "links.open",
+      "scope": {
+        "hosts": [
+          {
+            "host": "linear.app",
+            "pathPrefix": "/"
+          }
+        ]
+      },
+      "reason": "Opens an issue on linear.app when you tap it."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "tasks",
+      "titleKey": "widget.tasks.title",
+      "descriptionKey": "widget.tasks.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ]
+    }
+  ],
+  "data": {
+    "items": [
+      {
+        "key": "oauth.token",
+        "plain": "Your Linear sign-in, kept in this iPhone's Keychain and never on Cadence's servers",
+        "fields": [
+          "access_token",
+          "refresh_token",
+          "expires_at",
+          "scope"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "linear.issues",
+        "plain": "Your assigned Linear issues (identifier, title, link, when started, when completed), read live from Linear when you open a fragment, shown only to you, never stored",
+        "fields": [
+          "identifier",
+          "title",
+          "url",
+          "startedAt",
+          "completedAt"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.tasks.title": "Tasks",
+      "widget.tasks.description": "Your Linear issues started or completed in this fragment",
+      "widget.tasks.label": "Linear issues started or completed in this fragment",
+      "group.started": "Started",
+      "group.completed": "Completed",
+      "group.more": "+{count} more",
+      "issue.untitled": "Untitled issue",
+      "issue.label": "{identifier}, {title}. Opens in Linear",
+      "empty.none": "No Linear issue started or completed in this fragment",
+      "empty.notConnected": "Connect Linear in Settings, Extensions, to see your issues here",
+      "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes"
+    }
+  }
+}

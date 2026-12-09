@@ -1,0 +1,13 @@
+{
+  "widget.tasks.title": "Tasks",
+  "widget.tasks.description": "Your Linear issues started or completed in this fragment",
+  "widget.tasks.label": "Linear issues started or completed in this fragment",
+  "group.started": "Started",
+  "group.completed": "Completed",
+  "group.more": "+{count} more",
+  "issue.untitled": "Untitled issue",
+  "issue.label": "{identifier}, {title}. Opens in Linear",
+  "empty.none": "No Linear issue started or completed in this fragment",
+  "empty.notConnected": "Connect Linear in Settings, Extensions, to see your issues here",
+  "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes"
+}
