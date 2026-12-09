@@ -84,7 +84,8 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
 - **Name a provider, never add one.** `auth.oauth`'s scope is `{ provider,
   scopes, pkce: "S256", flow }`. The provider, its read-only scopes and its
   flow must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
-  `activity:read`, flow `broker`). Its `reason` is shown before "Connect". It
+  `activity:read`, flow `broker`; `linear`, scope `read`, flow `broker`,
+  `api.linear.app/graphql` `POST` `query-only`). Its `reason` is shown before "Connect". It
   is never `optional`, and an extension has at most one.
 - **Declare every request.** `network.fetch`'s scope is `{ hosts: [{ host,
   pathPrefix, methods, graphql? }], maxResponseKb, perHour }`. Each host is an

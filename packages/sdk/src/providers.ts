@@ -29,4 +29,15 @@ export const OAUTH_PROVIDERS: OAuthProviderRegistry = deepFreeze({
     scopes: ["activity:read"],
     hosts: [{ host: "www.strava.com", pathPrefix: "/api/v3/", methods: ["GET"] }],
   },
+  /**
+   * Broker flow until a dev OAuth app proves a secretless PKCE exchange and
+   * refresh (owner decision 9; cadence-app-database `extension-oauth`, PR #30).
+   * One GraphQL endpoint, POST only, and queries only: a mutation or a
+   * subscription is refused before the engine sends it (PRD §11.6).
+   */
+  linear: {
+    flow: "broker",
+    scopes: ["read"],
+    hosts: [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }],
+  },
 } satisfies Record<string, OAuthProviderEntry>);

@@ -35,7 +35,7 @@ registered, read through requests the engine makes.
 | Area | Types | Rule (shared by the engine and the fake host) |
 | --- | --- | --- |
 | Capabilities | `CapabilityId` gains `auth.oauth` (`OAuthScope`) and `network.fetch` (`FetchScope`, `FetchHostGrant`) | `packages/check` rules 1 to 6 |
-| Registry | `OAuthProviderEntry`, `OAuthProviderRegistry` | `OAUTH_PROVIDERS` (public part; Strava) |
+| Registry | `OAuthProviderEntry`, `OAuthProviderRegistry` | `OAUTH_PROVIDERS` (public part; Strava, Linear) |
 | Queries | `CapabilityQuery.key`, `FetchParams` | `checkFetchRequest`, `isFetchKey`, `FETCH_KEY`, `isGraphqlQueryOnly`, `hostProblem`, `isCleanPath`, `pathWithin` |
 | Results | `CapabilityResults["network.fetch"][key]` is a `FetchResponse` (`{ status, json }`) | `acceptFetchResponse`, `FETCH_LIMITS` |
 | Reasons | `EmptyReason`, with `unavailable.reconnect` and `unavailable.disabled` | |
