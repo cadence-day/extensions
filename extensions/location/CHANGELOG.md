@@ -1,5 +1,13 @@
 # @cadence-day/ext-location
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [c40da94]
+- Updated dependencies [66ca140]
+  - @cadence-day/extensions-sdk@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

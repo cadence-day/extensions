@@ -4,7 +4,7 @@
   "name": "Calendar",
   "summary": "Your calendar events next to the hour you logged",
   "icon": "calendar",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "Cadence", "kind": "cadence", "url": "https://github.com/cadence-day/extensions/tree/main/extensions/calendar" },
   "engine": { "sdk": "^1.1.0" },
   "platforms": ["ios"],
