@@ -1,6 +1,6 @@
 {
   "name": "@cadence-day/extensions-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "The Cadence extensions SDK: types, defineExtension and the capability catalogue.",
   "license": "Apache-2.0",
