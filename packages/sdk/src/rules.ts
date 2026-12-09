@@ -5,10 +5,11 @@
  * see what the app does. No I/O and no clock: `now` is always an argument.
  */
 import type {
-  CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, FullscreenMapParams, PressAction, SdkTranslate, Surface,
+  CapabilityId, CapabilityScope, CapabilityWindow, ColorToken, FullscreenMapParams, LinkHostGrant, PressAction, SdkTranslate, Surface,
   SwatchValue, WindowParams,
 } from "./types.js";
 import { jsonCopy } from "./json.js";
+import { checkLinkUrl } from "./links.js";
 
 /** The catalogue's longest window per capability, in days (PRD §4). */
 export const CAPABILITY_MAX_DAYS = {
@@ -150,7 +151,9 @@ export function checkFullscreenMapParams(value: unknown): FullscreenMapParams | 
  * A press as data, validated and copied (deep-frozen), or null. Only
  * `{ action: "openDetail", params? }`, `{ action: "setParams", params }`
  * with plain JSON params, and (1.4.0) `{ action: "openFullscreenMap",
- * params? }` with `checkFullscreenMapParams` params pass; functions, class
+ * params? }` with `checkFullscreenMapParams` params, and (1.5.0)
+ * `{ action: "openLink", params: { url } }` with a string `url` (checked
+ * against the grant by `resolvePress`) pass; functions, class
  * instances, `undefined` inside params, extra keys, or params over the limits
  * do not.
  */
@@ -159,6 +162,17 @@ export function checkPress(value: unknown): PressAction | null {
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);
   if (!keys.every((k) => k === "action" || k === "params")) return null;
+  if (v.action === "openLink") {
+    // The shape only; the URL is checked against the grant in `resolvePress` (`checkLinkUrl`).
+    const p = v.params;
+    if (typeof p !== "object" || p === null || Array.isArray(p)) return null;
+    const proto = Object.getPrototypeOf(p);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const keysOfParams = Object.keys(p);
+    const url = (p as Record<string, unknown>).url;
+    if (keysOfParams.length !== 1 || keysOfParams[0] !== "url" || typeof url !== "string") return null;
+    return Object.freeze({ action: "openLink" as const, params: Object.freeze({ url }) });
+  }
   if (v.action === "openFullscreenMap") {
     const c = v.params === undefined ? { ok: true as const, value: undefined } : jsonCopy(v.params, PRESS_PARAMS_MAX_DEPTH);
     if (!c.ok || (c.value !== undefined && JSON.stringify(c.value).length > PRESS_PARAMS_MAX_CHARS)) return null;
@@ -185,6 +199,12 @@ export interface PressSite {
    * Absent: false.
    */
   hasMap?: boolean;
+  /**
+   * 1.5.0, `openLink`: the hosts of the `links.open` scope, when the
+   * extension declares it and the user granted it. Absent or empty: every
+   * `openLink` is ignored.
+   */
+  links?: readonly LinkHostGrant[];
 }
 
 export type PressOutcome =
@@ -192,13 +212,25 @@ export type PressOutcome =
   | { kind: "setParams"; params: unknown }
   /** 1.4.0: close the sheet (on the detail surface), then push the fullscreen map with these params. */
   | { kind: "openFullscreenMap"; params: FullscreenMapParams }
-  /** Sample mode: a valid press does nothing, silently. */
+  /** 1.5.0: open `url` (checked by `checkLinkUrl`) in the engine's in-app browser. */
+  | { kind: "openLink"; url: string }
+  /** Sample mode: a valid press does nothing, silently. Also any `openLink` outside the grant (1.5.0). */
   | { kind: "ignored" }
   /** Malformed, or on the wrong surface: does nothing, and the engine records `press-invalid`. */
   | { kind: "invalid" };
 
-/** What the engine does with a press at a site. */
+/**
+ * What the engine does with a press at a site. An `openLink` (1.5.0) on
+ * either surface opens its URL only when `checkLinkUrl` accepts it against
+ * `site.links`; anything else about it (malformed, outside the grant, no
+ * grant, sample mode) is `ignored`, never `invalid`, so nothing is recorded.
+ */
 export function resolvePress(value: unknown, site: PressSite): PressOutcome {
+  if (typeof value === "object" && value !== null && (value as { action?: unknown }).action === "openLink") {
+    const link = checkPress(value);
+    const url = link && link.action === "openLink" ? checkLinkUrl(link.params.url, site.links) : null;
+    return url !== null && site.mode === "live" ? { kind: "openLink", url } : { kind: "ignored" };
+  }
   const press = checkPress(value);
   if (!press) return { kind: "invalid" };
   const allowed = press.action === "openDetail"
@@ -209,6 +241,7 @@ export function resolvePress(value: unknown, site: PressSite): PressOutcome {
   if (!allowed) return { kind: "invalid" };
   if (site.mode === "sample") return { kind: "ignored" };
   if (press.action === "openFullscreenMap") return { kind: "openFullscreenMap", params: press.params ?? {} };
+  if (press.action === "openLink") return { kind: "ignored" }; // handled above; kept for the type
   return { kind: press.action, params: press.params };
 }
 

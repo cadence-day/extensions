@@ -1,0 +1,70 @@
+{
+  "contractVersion": 1,
+  "id": "links-peek",
+  "name": "Links peek",
+  "summary": "A link back to an activity, opened by the app",
+  "icon": "link",
+  "version": "1.0.0",
+  "author": {
+    "name": "Example Developer",
+    "kind": "community",
+    "email": "dev@example.com",
+    "verified": true,
+    "certifiedBy": "Cadence"
+  },
+  "reference": "https://developers.example.com/docs",
+  "engine": {
+    "sdk": "^1.5.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "capabilities": [
+    {
+      "id": "timeslice.context",
+      "scope": {},
+      "reason": "Knows when this fragment starts and ends."
+    },
+    {
+      "id": "links.open",
+      "scope": {
+        "hosts": [
+          {
+            "host": "www.example.com",
+            "pathPrefix": "/activities/"
+          }
+        ]
+      },
+      "reason": "Opens an activity on example.com when you tap it."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "link",
+      "titleKey": "widget.link.title",
+      "descriptionKey": "widget.link.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "timeslice.context"
+      ],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": {
+    "key": "link"
+  },
+  "data": {
+    "items": []
+  },
+  "locales": {
+    "en": {
+      "widget.link.title": "Link",
+      "widget.link.description": "A link to an activity",
+      "view": "View on Example"
+    }
+  },
+  "certified": true
+}

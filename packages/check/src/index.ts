@@ -20,6 +20,7 @@ const CAPABILITIES = {
   "storage.kv": {},
   "auth.oauth": {},
   "network.fetch": {},
+  "links.open": {},
 } satisfies Record<CapabilityId, { maxDays?: number }>;
 export const CAPABILITY_IDS = Object.keys(CAPABILITIES);
 const HEALTH_METRICS = [
@@ -64,10 +65,18 @@ export const PRESS_LIMITS = { depth: 4, chars: 1024 } as const;
 export const TIER1_PREFS_SDK = "1.3.0";
 /** The first SDK contract with a `location.segments` `day` window and location `fields`. */
 export const LOCATION_DAY_SDK = "1.4.0";
+/** The first SDK contract with `author.email`, `reference` and `links.open`. */
+export const AUTHOR_REFERENCE_SDK = "1.5.0";
+/**
+ * Keys a manifest may never hold, anywhere outside `locales` (SDK 1.5.0): a
+ * manifest can't certify itself. Certification is granted by Cadence in the
+ * app (`extensions/certified-extensions.json`, a reviewed file).
+ */
+export const CERTIFICATION_KEYS = ["certified", "certifiedBy", "verified"];
 
 /** The manifest's top-level keys (the JSON Schema's `properties`, `additionalProperties: false`). */
 export const MANIFEST_KEYS = [
-  "contractVersion", "id", "name", "summary", "icon", "version", "author", "engine", "platforms", "flag", "capabilities",
+  "contractVersion", "id", "name", "summary", "icon", "version", "author", "reference", "engine", "platforms", "flag", "capabilities",
   "preferences", "widgets", "detailSheet", "timesliceMetrics", "data", "locales",
 ];
 
@@ -100,6 +109,37 @@ export function pathWithin(path: string, prefix: string): boolean {
   if (path === prefix) return true;
   if (!path.startsWith(prefix)) return false;
   return prefix.endsWith("/") || path[prefix.length] === "/";
+}
+
+/**
+ * The SDK's `isPlainEmail`, `referenceProblem` and their limits (1.5.0),
+ * copied so this file keeps no runtime import; `__tests__` checks they agree
+ * case by case.
+ */
+export const LINK_URL_MAX_CHARS = 2048;
+export const AUTHOR_EMAIL_MAX_CHARS = 254;
+const EMAIL_LOCAL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+export function isPlainEmail(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > AUTHOR_EMAIL_MAX_CHARS) return false;
+  const at = value.lastIndexOf("@");
+  if (at <= 0 || at !== value.indexOf("@")) return false;
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1).toLowerCase();
+  return local.length <= 64 && EMAIL_LOCAL.test(local) && hostProblem(domain) === null;
+}
+export function referenceProblem(value: unknown): string | null {
+  if (typeof value !== "string" || value === "") return "must be a non-empty string";
+  if (value.length > LINK_URL_MAX_CHARS) return `must be at most ${LINK_URL_MAX_CHARS} characters`;
+  if (/\s/.test(value)) return "must not contain whitespace";
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(value);
+  if (!m) return "must be an absolute https:// URL";
+  if (m[1] !== "https") return `must use https:, not ${m[1]}:`;
+  const rest = /^https:\/\/([^/?#]*)([/?#].*)?$/.exec(value);
+  if (!rest) return "must be an absolute https:// URL";
+  const authority = rest[1]!;
+  if (authority.includes("@")) return "must not carry credentials (user info)";
+  const problem = hostProblem(authority);
+  return problem ? `host ${problem}` : null;
 }
 
 /** The provider capabilities (SDK 1.2.0, PRD §11.1). */
@@ -208,6 +248,12 @@ function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
         ...(scope.pkce === "S256" ? [] : bad('pkce must be "S256"')),
         ...(scope.flow === "broker" || scope.flow === "direct" ? [] : bad('flow must be "broker" or "direct"')),
       ];
+    case "links.open":
+      return [
+        ...extra("hosts"),
+        ...(arr(scope.hosts) && scope.hosts.length > 0 ? scope.hosts.flatMap((h, i) => linkGrantFindings(h, `${at}.scope.hosts[${i}]`)) : bad("hosts must be a non-empty list")),
+        ...(arr(scope.hosts) ? duplicateGrantFindings(scope.hosts, at, "links.open") : []),
+      ];
     case "network.fetch":
       return [
         ...extra("hosts", "maxResponseKb", "perHour"),
@@ -244,13 +290,26 @@ function hostGrantFindings(h: unknown, at: string): Finding[] {
   return out;
 }
 
-function duplicateGrantFindings(hosts: unknown[], at: string): Finding[] {
+/** One `links.open` host grant (SDK 1.5.0): exact HTTPS host and a clean prefix, like a `network.fetch` grant without methods. */
+function linkGrantFindings(h: unknown, at: string): Finding[] {
+  const bad = (message: string): Finding[] => [{ code: "scope-invalid", message: `links.open: ${message}`, path: at }];
+  if (!isObj(h)) return bad("each host must be an object");
+  const out: Finding[] = Object.keys(h)
+    .filter((k) => !["host", "pathPrefix"].includes(k))
+    .map((k) => ({ code: "scope-invalid", message: `links.open: unknown host key "${k}"`, path: at }));
+  const problem = hostProblem(h.host);
+  if (problem) out.push({ code: "host-invalid", message: `links.open: host ${JSON.stringify(h.host)} ${problem}`, path: at });
+  if (!isCleanPath(h.pathPrefix)) out.push(...bad('pathPrefix must be a clean absolute path ("/activities/"): no query, fragment, "." or ".." segment, or "//"'));
+  return out;
+}
+
+function duplicateGrantFindings(hosts: unknown[], at: string, id = "network.fetch"): Finding[] {
   const seen = new Set<string>();
   const out: Finding[] = [];
   for (const h of hosts) {
     if (!isObj(h)) continue;
     const k = `${String(h.host)} ${String(h.pathPrefix)}`;
-    if (seen.has(k)) out.push({ code: "scope-invalid", message: `network.fetch: host ${String(h.host)} with pathPrefix ${String(h.pathPrefix)} declared twice`, path: at });
+    if (seen.has(k)) out.push({ code: "scope-invalid", message: `${id}: host ${String(h.host)} with pathPrefix ${String(h.pathPrefix)} declared twice`, path: at });
     seen.add(k);
   }
   return out;
@@ -418,6 +477,28 @@ function preferenceFindings(m: Obj, caps: Map<string, Obj>, widgetKeys: Set<stri
   return { out, uses13 };
 }
 
+/**
+ * `certified`, `certifiedBy` or `verified` anywhere in the manifest except
+ * inside `locales` (whose keys are the extension's own strings). SDK 1.5.0:
+ * a manifest can't certify itself.
+ */
+function certificationFindings(m: Obj): Finding[] {
+  const out: Finding[] = [];
+  const walk = (v: unknown, at: string, depth: number) => {
+    if (depth > 16 || typeof v !== "object" || v === null) return;
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${at}[${i}]`, depth + 1));
+    for (const [k, x] of Object.entries(v)) {
+      const here = at ? `${at}.${k}` : k;
+      if (CERTIFICATION_KEYS.includes(k)) {
+        out.push({ code: "manifest-certification", message: `"${k}": a manifest can't certify itself; certification is granted by Cadence in the app`, path: here });
+      }
+      if (!(at === "" && k === "locales")) walk(x, here, depth + 1);
+    }
+  };
+  walk(m, "", 0);
+  return out;
+}
+
 export interface ValidateOptions {
   /**
    * The provider registry to check `auth.oauth` and `network.fetch` against:
@@ -445,7 +526,7 @@ function providerFindings(m: Obj, caps: Map<string, Obj>, registry: OAuthProvide
   // Rule 3: no sensor data beside network.fetch (v1, owner decision 15).
   if (fetch) {
     for (const id of SENSOR_CAPABILITIES) {
-      if (caps.has(id)) add("fetch-with-sensor-data", `network.fetch may not be combined with ${id} in v1 (only timeslice.context and storage.kv)`, index(id));
+      if (caps.has(id)) add("fetch-with-sensor-data", `network.fetch may not be combined with ${id} in v1 (only timeslice.context, storage.kv and links.open)`, index(id));
     }
   }
   // Rule 5: provider extensions are iOS only (Keychain; owner decision 12).
@@ -518,7 +599,16 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
   if (m.auth !== undefined) add("manifest-malformed", 'declare OAuth as the capability "auth.oauth" in capabilities, not as a top-level auth field', "auth");
   // The JSON Schema's additionalProperties: false, at the top and in the closed objects (SDK 1.3.0).
   for (const k of Object.keys(m)) if (k !== "auth" && !MANIFEST_KEYS.includes(k)) add("manifest-unknown-key", `unknown top-level key "${k}"`, k);
-  if (isObj(author)) out.push(...unknownKeys(author, ["name", "kind", "url"], "author", "author"));
+  if (isObj(author)) out.push(...unknownKeys(author, ["name", "kind", "url", "email"], "author", "author"));
+  // SDK 1.5.0: author.email and reference; a manifest never certifies itself.
+  if (isObj(author) && author.email !== undefined && !isPlainEmail(author.email)) {
+    add("author-email-invalid", "author.email must be one plain address (name@example.com): no display name, no mailto:, at most 254 characters", "author.email");
+  }
+  if (m.reference !== undefined) {
+    const problem = referenceProblem(m.reference);
+    if (problem) add("reference-invalid", `reference ${problem}`, "reference");
+  }
+  out.push(...certificationFindings(m));
   if (isObj(m.engine)) out.push(...unknownKeys(m.engine, ["sdk"], "engine", "engine"));
   if (isObj(m.detailSheet)) out.push(...unknownKeys(m.detailSheet, ["key"], "detailSheet", "detailSheet"));
   const declared = new Set<string>();
@@ -589,6 +679,17 @@ export function validateManifest(input: unknown, sdkVersion: string, options: Va
   if ((dayWindow || lscope.fields !== undefined) && floor && !atLeast(floor, LOCATION_DAY_SDK)) {
     add("engine-too-old", `a location.segments day window or fields need engine.sdk ^${LOCATION_DAY_SDK} or later`, "engine.sdk");
   }
+  // A 1.5.0 field on an older engine would be refused as an unknown key, and links.open as an unknown capability.
+  const uses15 = (isObj(author) && author.email !== undefined) || m.reference !== undefined || caps.has("links.open");
+  if (uses15 && floor && !atLeast(floor, AUTHOR_REFERENCE_SDK)) {
+    add("engine-too-old", `author.email, reference and links.open need engine.sdk ^${AUTHOR_REFERENCE_SDK} or later`, "engine.sdk");
+  }
+  // links.open (1.5.0) beside sensor data would let a tapped link's path carry it out: refused, as for network.fetch.
+  if (caps.has("links.open")) {
+    for (const id of SENSOR_CAPABILITIES) {
+      if (caps.has(id)) add("links-with-sensor-data", `links.open may not be combined with ${id} (a link's path could carry its data out)`, `capabilities[${(m.capabilities as unknown[]).indexOf(caps.get(id))}]`);
+    }
+  }
 
   const items = isObj(m.data) && arr(m.data.items) ? m.data.items : undefined;
   if (!items) add("manifest-malformed", "data.items must be an array", "data");
@@ -654,7 +755,7 @@ export interface Widening {
     | "new-extension" | "new-capability" | "now-required" | "window" | "detailWindow" | "metrics" | "fields" | "precision" | "quotaKb"
     /** `auth.oauth` (SDK 1.2.0, PRD §11.1): another provider, an added scope, `direct` becoming `broker`. */
     | "provider" | "scopes" | "flow"
-    /** `network.fetch`: a new host, a prefix outside an approved one, a new method, `query-only` dropped, higher caps. */
+    /** `network.fetch`: a new host, a prefix outside an approved one, a new method, `query-only` dropped, higher caps. `links.open` (1.5.0): `hosts` and `pathPrefix` alike. */
     | "hosts" | "pathPrefix" | "methods" | "graphql" | "maxResponseKb" | "perHour";
   from: unknown;
   to: unknown;
@@ -719,6 +820,21 @@ export function capabilityWidenings(prev: unknown, next: unknown): Widening[] {
     if (Number(b.quotaKb) > Number(a.quotaKb)) out.push({ capability: id, what: "quotaKb", from: a.quotaKb, to: b.quotaKb });
     if (id === "auth.oauth") out.push(...oauthWidenings(a, b));
     if (id === "network.fetch") out.push(...fetchWidenings(a, b));
+    if (id === "links.open") out.push(...linkWidenings(a, b));
+  }
+  return out;
+}
+
+/** `links.open` (1.5.0): per new grant, a host not approved before is `hosts`; a prefix outside every approved prefix of that host is `pathPrefix`. */
+function linkWidenings(a: Obj, b: Obj): Widening[] {
+  const out: Widening[] = [];
+  const before = (arr(a.hosts) ? a.hosts : []).filter(isObj);
+  for (const h of (arr(b.hosts) ? b.hosts : []).filter(isObj)) {
+    const same = before.filter((g) => g.host === h.host);
+    if (same.length === 0) out.push({ capability: "links.open", what: "hosts", from: null, to: h.host });
+    else if (!same.some((g) => typeof g.pathPrefix === "string" && typeof h.pathPrefix === "string" && pathWithin(h.pathPrefix, g.pathPrefix))) {
+      out.push({ capability: "links.open", what: "pathPrefix", from: same.map((g) => `${String(g.host)}${String(g.pathPrefix)}`), to: `${String(h.host)}${String(h.pathPrefix)}` });
+    }
   }
   return out;
 }

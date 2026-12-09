@@ -19,8 +19,21 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "kind": { "enum": ["cadence", "community"] },
-        "url": { "type": "string" }
+        "url": { "type": "string" },
+        "email": {
+          "description": "SDK 1.5.0. One plain address, shown on the gallery's detail screen. No display name, no mailto:. packages/check validates it (isPlainEmail) and needs engine.sdk ^1.5.0.",
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9-]*[A-Za-z-][A-Za-z0-9-]*$"
+        }
       }
+    },
+    "reference": {
+      "description": "SDK 1.5.0. One https:// URL to the documentation of the service or API the extension is built on, shown as a Reference link in the gallery. A link only: it grants no network access and no links.open host. packages/check refuses http: and other schemes, credentials in the URL, a port, and non-URL strings (referenceProblem), and needs engine.sdk ^1.5.0. A manifest has no certification field: certification is Cadence's, recorded in the app.",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^/?#@:\\s]+([/?#]\\S*)?$"
     },
     "engine": {
       "type": "object",
@@ -50,6 +63,10 @@
           {
             "if": { "properties": { "id": { "const": "network.fetch" } }, "required": ["id"] },
             "then": { "properties": { "scope": { "$ref": "#/$defs/fetchScope" } } }
+          },
+          {
+            "if": { "properties": { "id": { "const": "links.open" } }, "required": ["id"] },
+            "then": { "properties": { "scope": { "$ref": "#/$defs/linksScope" } } }
           }
         ]
       }
@@ -127,7 +144,7 @@
   },
   "$defs": {
     "locationField": { "enum": ["radius", "distance", "activity", "segmentTimes"], "description": "SDK 1.4.0: an extra location.segments field (radiusM, distanceM, activityId and activityColor, startedAt and endedAt)." },
-    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv", "auth.oauth", "network.fetch"] },
+    "capabilityId": { "enum": ["timeslice.context", "health.hourly", "location.segments", "calendar.events", "storage.kv", "auth.oauth", "network.fetch", "links.open"] },
     "healthMetric": {
       "enum": ["heartRate", "steps", "activeEnergy", "sleep", "workouts", "mindfulMinutes", "distanceWalkingRunning", "distanceCycling", "flightsClimbed", "exerciseMinutes", "standHours", "restingHeartRate", "heartRateVariability"]
     },
@@ -191,6 +208,32 @@
         "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
         "pkce": { "const": "S256" },
         "flow": { "enum": ["broker", "direct"] }
+      }
+    },
+    "linksScope": {
+      "description": "SDK 1.5.0. Where an openLink press may point: exact lower-case hosts (https implied) and path prefixes. The engine opens a link only on the user's tap, in its in-app browser, and only an https URL on a declared host, inside a declared prefix at a segment boundary, with no user info, port, query string or fragment, at most 2048 characters (checkLinkUrl). packages/check refuses links.open beside health.hourly, location.segments or calendar.events.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "pathPrefix"],
+            "properties": {
+              "host": {
+                "description": "Exact lower-case DNS name; https is implied. No scheme, port, path, IP address or wildcard.",
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9-]*[a-z-][a-z0-9-]*$"
+              },
+              "pathPrefix": { "type": "string", "pattern": "^/" }
+            }
+          }
+        }
       }
     },
     "fetchScope": {

@@ -1,0 +1,6 @@
+{
+  "name": "@cadence-day/ext-links-peek",
+  "version": "1.0.0",
+  "private": true,
+  "peerDependencies": { "react": "*", "@cadence-day/extensions-sdk": "^1.5.0" }
+}

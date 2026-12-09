@@ -11,7 +11,7 @@ as pure functions: no app import, no native import, no I/O, no clock.
 Published to npm as built JavaScript and `.d.ts` (`dist/`), `0.x`, with provenance.
 
 `SDK_VERSION` is the contract version that `engine.sdk` ranges are checked
-against (`1.4.0`); the npm version is separate and stays `0.x`.
+against (`1.5.0`); the npm version is separate and stays `0.x`.
 `CONTRACT_VERSION` (the manifest format) stays `1`: each minor only adds.
 
 ## What 1.1.0 adds (additive over 1.0.0)
@@ -69,6 +69,43 @@ draw the days the engine chose (ending today), and the oldest days it wanted
 would still fall outside the window. Anchoring keeps the width and the cut at
 now, so it never widens a grant, and extension code stays clock-free. Opened
 from today, nothing changes; widgets still count back from now.
+
+## What 1.5.0 adds (additive over 1.4.0)
+
+What the gallery shows about an extension, and links back to the service it
+reads (cadence-day/cadence-app#2447). `contractVersion` stays `1`.
+
+| Area | Types | Rule (shared by the engine, the fake host and `packages/check`) |
+| --- | --- | --- |
+| Author email | `ExtensionAuthor.email?` (`author` is `{ name, kind, url?, email? }`) | `isPlainEmail`: one plain address, at most 254 characters; no display name, no `mailto:`, no IP literal |
+| Reference | `ExtensionManifest.reference?`: the documentation of the service or API the extension is built on, shown as a "Reference" link | `referenceProblem`: `https:` only, no credentials, no port, a clean host, at most 2048 characters |
+| Links | Capability `links.open` (`LinksScope`, `LinkHostGrant`: `{ host, pathPrefix }`), `PressAction` `openLink` with `OpenLinkParams` (`{ url }`), `PressOutcome` `openLink` | `checkLinkUrl`, `resolvePress` (`PressSite.links`), `LINK_URL_MAX_CHARS` |
+
+Rules:
+
+- **`reference` is a link only.** It grants no network access:
+  `network.fetch` hosts stay the only hosts the engine calls, and it adds no
+  `links.open` host.
+- **A manifest can't certify itself.** There is no certification field;
+  `packages/check` refuses `certified`, `certifiedBy` or `verified` anywhere
+  in a manifest outside `locales`. Certification is granted by Cadence in the
+  app (`extensions/certified-extensions.json`, a reviewed file).
+- **`openLink`** works on the widget and the detail sheet of an extension
+  that declares and was granted `links.open`. The engine opens the URL in its
+  in-app browser only when it is `https:`, its host is exactly a declared
+  host, its path is inside that host's `pathPrefix` at a segment boundary,
+  and it has no user info, port, query string or fragment, at most 2048
+  characters. Anything else, and every `openLink` in sample mode, is
+  `ignored`: nothing opens and nothing is recorded. So a link can never carry
+  data out in a query; `packages/check` also refuses `links.open` beside
+  `health.hourly`, `location.segments` or `calendar.events`, so no sensor data
+  can ride in its path.
+- `links.open` is never queried. In the capability diff, a new host or a
+  prefix outside an approved one is a widening.
+
+An extension that uses `author.email`, `reference` or `links.open` declares
+`engine.sdk: "^1.5.0"`; `packages/check` refuses a lower floor
+(`engine-too-old`).
 
 ## What 1.4.0 adds (additive over 1.3.0)
 
