@@ -191,6 +191,21 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
     });
   });
 
+  it("lists Linear as a broker provider with `read` and one query-only GraphQL POST host", () => {
+    expect(Object.keys(OAUTH_PROVIDERS)).toEqual(["strava", "linear"]);
+    expect(Object.isFrozen(OAUTH_PROVIDERS.linear!.hosts[0])).toBe(true);
+    expect(OAUTH_PROVIDERS.linear).toEqual({
+      flow: "broker",
+      scopes: ["read"],
+      hosts: [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }],
+    });
+    const scope = { hosts: [...OAUTH_PROVIDERS.linear!.hosts], maxResponseKb: 64, perHour: 60 };
+    const at = { host: "api.linear.app", path: "/graphql", method: "POST" } as const;
+    expect(checkFetchRequest(scope, { ...at, body: { query: "{ viewer { id } }" } })?.url).toBe("https://api.linear.app/graphql");
+    expect(checkFetchRequest(scope, { ...at, body: { query: "mutation { issueArchive(id: \"x\") { success } }" } })).toBeNull();
+    expect(checkFetchRequest(scope, { ...at, method: "GET" })).toBeNull();
+  });
+
   it("holds only hosts and prefixes an extension could legally declare", () => {
     for (const entry of Object.values(OAUTH_PROVIDERS)) {
       expect(entry.scopes.length).toBeGreaterThan(0);

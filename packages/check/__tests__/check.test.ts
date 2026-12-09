@@ -358,13 +358,26 @@ describe("provider extensions (SDK 1.2.0, PRD §11.1 rules 1 to 6)", () => {
   });
 
   it("an app registry can be passed instead of the SDK's", () => {
-    const linear = { linear: { flow: "direct" as const, scopes: ["read"], hosts: [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST" as const], graphql: "query-only" as const }] } };
+    // A provider only the app's registry knows (the SDK's lists strava and linear).
+    const app = { tasks: { flow: "direct" as const, scopes: ["read"], hosts: [{ host: "api.tasks.example", pathPrefix: "/graphql", methods: ["POST" as const], graphql: "query-only" as const }] } };
     const m = provider((x) => {
-      cap(x, "auth.oauth").scope = { provider: "linear", scopes: ["read"], pkce: "S256", flow: "direct" };
+      cap(x, "auth.oauth").scope = { provider: "tasks", scopes: ["read"], pkce: "S256", flow: "direct" };
+      cap(x, "network.fetch").scope.hosts = [{ host: "api.tasks.example", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }];
+    });
+    expect(codes(validateManifest(m, SDK_VERSION, { providers: app }))).toEqual([]);
+    expect(pcodes(m)).toEqual(["provider-unknown"]);
+  });
+
+  it("the SDK's registry names Linear: broker flow, read, a query-only POST to /graphql", () => {
+    const m = provider((x) => {
+      cap(x, "auth.oauth").scope = { provider: "linear", scopes: ["read"], pkce: "S256", flow: "broker" };
       cap(x, "network.fetch").scope.hosts = [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }];
     });
-    expect(codes(validateManifest(m, SDK_VERSION, { providers: linear }))).toEqual([]);
-    expect(pcodes(m)).toEqual(["provider-unknown"]);
+    expect(pcodes(m)).toEqual([]);
+    expect(pcodes(provider((x) => { cap(x, "auth.oauth").scope = { provider: "linear", scopes: ["read"], pkce: "S256", flow: "direct" }; cap(x, "network.fetch").scope.hosts = [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }]; })))
+      .toEqual(["oauth-flow-mismatch"]);
+    expect(pcodes(provider((x) => { cap(x, "auth.oauth").scope = { provider: "linear", scopes: ["read", "write"], pkce: "S256", flow: "broker" }; cap(x, "network.fetch").scope.hosts = [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"] }]; })))
+      .toEqual(["oauth-scope-not-allowed", "fetch-outside-registry"]);
   });
 
   it("rule 1: network.fetch needs auth.oauth; auth.oauth alone is fine", () => {
