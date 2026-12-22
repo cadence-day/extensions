@@ -76,14 +76,16 @@ describe("linear manifest and package", () => {
     expect(manifest.data.items.map((i) => i.key)).toEqual(["oauth.token", "linear.issues"]);
     expect(manifest.data.items[0]).toMatchObject({ store: "device-keychain", encrypted: "keychain", sync: "device-only", backup: "excluded", retention: { kind: "until-deleted" }, deletable: true, exportable: false, appPrivacy: [] });
     expect(manifest.data.items[1]).toMatchObject({ store: "device-memory", sync: "device-only", retention: { kind: "not-stored" }, appPrivacy: [] });
-    expect(manifest.data.items[1]!.fields).toEqual(["identifier", "title", "url", "startedAt", "completedAt"]);
+    // cadence-app#3030: the summary also reads points, project and team names, still never stored.
+    expect(manifest.data.items[1]!.fields).toEqual(["identifier", "title", "url", "startedAt", "completedAt", "estimate", "project", "team"]);
   });
 
-  it("declares one flow widget and no detail sheet, and the code defines exactly that", () => {
+  it("declares two flow widgets and no detail sheet, and the code defines exactly that", () => {
     expect(manifest.widgets).toEqual([
       { key: "tasks", titleKey: "widget.tasks.title", descriptionKey: "widget.tasks.description", sizes: ["flow"], defaultSize: "flow", requires: ["auth.oauth", "network.fetch"] },
+      { key: "summary", titleKey: "widget.summary.title", descriptionKey: "widget.summary.description", sizes: ["flow"], defaultSize: "flow", requires: ["auth.oauth", "network.fetch"] },
     ]);
-    expect(linear.widgets.map((w) => w.key)).toEqual(["tasks"]);
+    expect(linear.widgets.map((w) => w.key)).toEqual(["tasks", "summary"]);
     expect(manifest).not.toHaveProperty("detailSheet");
     expect(linear.detailSheet).toBeUndefined();
   });

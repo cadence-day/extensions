@@ -5,6 +5,7 @@
  */
 import type { WidgetSize, WidgetState } from "@cadence-day/extensions-sdk";
 import { groupIssues, parseIssues, type Span, type WidgetData } from "./issues.js";
+import { parseSummaryIssues, summarize, type Summary } from "./summary.js";
 
 const MIN = 60_000;
 /** An invented workspace slug: links in samples are never opened (sample mode ignores presses). */
@@ -50,4 +51,24 @@ export function widgetFixtures(seed: number, _size: WidgetSize): WidgetState<Wid
   void _size; // one layout: the widget is flow only
   const s = Math.abs(Math.trunc(seed));
   return { status: "ready", data: groupIssues(parseIssues(sampleNodes(1 + (s % 3), s % 7)), sampleFragment()) };
+}
+
+const SAMPLE_PROJECTS = ["Onboarding", "Sync", "Website"];
+const SAMPLE_TEAMS = ["Core", "Growth"];
+
+/** A synthetic day of the `summary` widget: one to four closed, zero to two started, invented projects and teams. */
+export function summaryFixtures(seed: number, _size: WidgetSize): WidgetState<Summary> {
+  void _size; // one layout: the widget is flow only
+  const s = Math.abs(Math.trunc(seed));
+  const day = { startMs: new Date(2026, 0, 15).getTime(), endMs: new Date(2026, 0, 16).getTime() };
+  const at = (h: number) => new Date(day.startMs + h * 60 * MIN).toISOString();
+  const nodes = Array.from({ length: 1 + (s % 4) + (s % 3) }, (_, i) => ({
+    identifier: `CAD-${300 + i}`,
+    startedAt: at(9 + i),
+    completedAt: i <= s % 4 ? at(10 + i) : null,
+    estimate: [1, 2, 3, 5][(s + i) % 4],
+    project: { name: SAMPLE_PROJECTS[(s + i) % SAMPLE_PROJECTS.length] },
+    team: { name: SAMPLE_TEAMS[(s + i) % SAMPLE_TEAMS.length] },
+  }));
+  return { status: "ready", data: summarize(parseSummaryIssues(nodes), day) };
 }
