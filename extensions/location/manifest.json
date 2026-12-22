@@ -4,7 +4,7 @@
   "name": "Location",
   "summary": "Where you were during a fragment, on a map",
   "icon": "map-trifold",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Cadence",
     "kind": "cadence",
