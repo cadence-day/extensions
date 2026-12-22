@@ -47,7 +47,7 @@
         "maxResponseKb": 64,
         "perHour": 60
       },
-      "reason": "Asks Linear which of your issues were started or completed in a fragment."
+      "reason": "Asks Linear which of your issues were started or completed, with their points, project and team."
     },
     {
       "id": "links.open",
@@ -67,6 +67,19 @@
       "key": "tasks",
       "titleKey": "widget.tasks.title",
       "descriptionKey": "widget.tasks.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ]
+    },
+    {
+      "key": "summary",
+      "titleKey": "widget.summary.title",
+      "descriptionKey": "widget.summary.description",
       "sizes": [
         "flow"
       ],
@@ -101,13 +114,16 @@
       },
       {
         "key": "linear.issues",
-        "plain": "Your assigned Linear issues (identifier, title, link, when started, when completed), read live from Linear when you open a fragment, shown only to you, never stored",
+        "plain": "Your assigned Linear issues (identifier, title, link, when started, when completed, points, project and team names), read live from Linear when you open a fragment or a finished day, shown only to you, never stored",
         "fields": [
           "identifier",
           "title",
           "url",
           "startedAt",
-          "completedAt"
+          "completedAt",
+          "estimate",
+          "project",
+          "team"
         ],
         "store": "device-memory",
         "encrypted": "none",
@@ -134,7 +150,16 @@
       "issue.label": "{identifier}, {title}. Opens in Linear",
       "empty.none": "No Linear issue started or completed in this fragment",
       "empty.notConnected": "Connect Linear in Settings, Extensions, to see your issues here",
-      "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes"
+      "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes",
+      "widget.summary.title": "Your day in Linear",
+      "widget.summary.description": "Points completed, issues closed and started, and the projects and teams you worked on",
+      "widget.summary.label": "Your Linear issues closed and started, with points, projects and teams",
+      "summary.points": "Points done",
+      "summary.closed": "Closed",
+      "summary.started": "Started",
+      "summary.projects": "Projects",
+      "summary.teams": "Teams",
+      "empty.noneDay": "No Linear issue started or completed that day"
     }
   }
 }

@@ -9,5 +9,14 @@
   "issue.label": "{identifier}, {title}. Opens in Linear",
   "empty.none": "No Linear issue started or completed in this fragment",
   "empty.notConnected": "Connect Linear in Settings, Extensions, to see your issues here",
-  "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes"
+  "empty.rateLimited": "Linear is busy right now. Your issues will show again in a few minutes",
+  "widget.summary.title": "Your day in Linear",
+  "widget.summary.description": "Points completed, issues closed and started, and the projects and teams you worked on",
+  "widget.summary.label": "Your Linear issues closed and started, with points, projects and teams",
+  "summary.points": "Points done",
+  "summary.closed": "Closed",
+  "summary.started": "Started",
+  "summary.projects": "Projects",
+  "summary.teams": "Teams",
+  "empty.noneDay": "No Linear issue started or completed that day"
 }

@@ -16,6 +16,7 @@ certifies it is decided in the app, never in this manifest.
 | Surface | Key | What |
 | --- | --- | --- |
 | Widget (flow, Tier 2) | `tasks` | Two groups, **Started** and **Completed**. Each row shows only the issue's title and its identifier (`CAD-123`), and a tap opens the issue on linear.app. At most five per group, then "+N more". A group with nothing in it is not drawn. |
+| Widget (flow, Tier 2) | `summary` | Your day in Linear: **points done** (the sum of the estimates of the issues completed in the span; an issue with no estimate counts as closed and adds no points), issues **closed** and **started**, and the **projects** and **teams** worked on (most issues first, at most three, then "+N more"). One query-only POST asking for `identifier`, `startedAt`, `completedAt`, `estimate`, `project { name }` and `team { name }`, no titles. The app draws it for the day on Log's day-complete footer only (cadence-app#3030); empty when nothing was started or completed. |
 
 There is no detail sheet.
 
