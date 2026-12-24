@@ -24,6 +24,7 @@ provider is `provider-unknown`.
 | `oauth-scope-not-allowed` | 4: only the registry's read-only scopes |
 | `provider-platform` | 5: `platforms` is exactly `["ios"]` |
 | `network-api` | 6: the `fetch` token ban stays (`scanSources`) |
+| `scope-invalid` (empty `scopes`) | `[]` only for a provider whose registry entry has no scopes (`github`) |
 | `provider-unknown`, `oauth-flow-mismatch` | the provider is in the registry, with its flow |
 | `host-invalid` | exact lower-case HTTPS host: no scheme, port, path, IP address or wildcard |
 | `oauth-token-undeclared` | the token is one Keychain data item with the PRD's values |

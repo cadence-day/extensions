@@ -15,8 +15,20 @@ import type { FetchHostGrant, OAuthFlow } from "./types.js";
 
 export interface OAuthProviderEntry {
   flow: OAuthFlow;
-  /** Read-only scopes only (rule 4). */
+  /**
+   * Read-only scopes only (rule 4). Empty when the provider has none: what the
+   * app may read is then set in its registration at the provider, and a
+   * manifest declares `scopes: []`.
+   */
   scopes: readonly string[];
+  /**
+   * Whose OAuth client signs in. Absent: Cadence's own. `"user"`: each user
+   * registers an app at the provider and enters its client id on the phone;
+   * only with flow `direct` (PKCE, so there is no client secret anywhere). The
+   * engine keeps the id: an extension never sees it, and a manifest never
+   * holds it.
+   */
+  clientId?: "user";
   /** Every host, prefix and method an extension for this provider may declare (rule 2). */
   hosts: readonly FetchHostGrant[];
 }
@@ -39,5 +51,30 @@ export const OAUTH_PROVIDERS: OAuthProviderRegistry = deepFreeze({
     flow: "broker",
     scopes: ["read"],
     hosts: [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }],
+  },
+  /**
+   * Broker flow: the token exchange needs the client secret. A GitHub App has
+   * no OAuth scopes: its read-only permissions are set in its registration and
+   * the user picks the repositories. Two paths only: GraphQL queries, and the
+   * REST commit search (GraphQL has none).
+   */
+  github: {
+    flow: "broker",
+    scopes: [],
+    hosts: [
+      { host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" },
+      { host: "api.github.com", pathPrefix: "/search/commits", methods: ["GET"] },
+    ],
+  },
+  /**
+   * Direct flow: PKCE from the device with the client id of the user's own
+   * Spotify app, and no client secret. One path: the tracks the user played
+   * last. No playback, library, playlist or profile path.
+   */
+  spotify: {
+    flow: "direct",
+    clientId: "user",
+    scopes: ["user-read-recently-played"],
+    hosts: [{ host: "api.spotify.com", pathPrefix: "/v1/me/player/recently-played", methods: ["GET"] }],
   },
 } satisfies Record<string, OAuthProviderEntry>);

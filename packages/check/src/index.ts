@@ -199,6 +199,8 @@ function windowsFindings(id: string, scope: Obj, allowDay: boolean, maxDays: num
     : [{ code: "scope-invalid", message: `${id}: detailWindow must be at least as wide as window`, path: at }];
 }
 
+const SCOPES_SHAPE = "scopes must be a non-empty list of distinct strings";
+
 function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
   const bad = (message: string): Finding[] => [{ code: "scope-invalid", message: `${id}: ${message}`, path: at }];
   if (!isObj(scope)) return bad("scope must be an object");
@@ -242,9 +244,8 @@ function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
       return [
         ...extra("provider", "scopes", "pkce", "flow"),
         ...(str(scope.provider) ? [] : bad("provider must be a registry provider id")),
-        ...(arr(scope.scopes) && scope.scopes.length > 0 && scope.scopes.every(str) && new Set(scope.scopes).size === scope.scopes.length
-          ? []
-          : bad("scopes must be a non-empty list of distinct strings")),
+        // An empty list is a shape `providerFindings` judges: legal only when the registry entry has no scope.
+        ...(arr(scope.scopes) && scope.scopes.every(str) && new Set(scope.scopes).size === scope.scopes.length ? [] : bad(SCOPES_SHAPE)),
         ...(scope.pkce === "S256" ? [] : bad('pkce must be "S256"')),
         ...(scope.flow === "broker" || scope.flow === "direct" ? [] : bad('flow must be "broker" or "direct"')),
       ];
@@ -539,10 +540,12 @@ function providerFindings(m: Obj, caps: Map<string, Obj>, registry: OAuthProvide
     const scope = isObj(oauth.scope) ? oauth.scope : {};
     const entry = str(scope.provider) && Object.prototype.hasOwnProperty.call(registry, scope.provider) ? registry[scope.provider] : undefined;
     if (str(scope.provider) && !entry) add("provider-unknown", `auth.oauth: provider "${scope.provider}" is not in the provider registry`, at);
+    // An empty scope list: only for a provider whose registry entry has none. No entry, no exception.
+    if (arr(scope.scopes) && scope.scopes.length === 0 && entry?.scopes.length !== 0) add("scope-invalid", `auth.oauth: ${SCOPES_SHAPE}`, at);
     if (entry) {
       // Rule 4: read-only scopes, i.e. the registry's.
       const extraScopes = (arr(scope.scopes) ? scope.scopes : []).filter((x) => !entry.scopes.includes(x as string));
-      if (extraScopes.length) add("oauth-scope-not-allowed", `auth.oauth: scope ${extraScopes.map((x) => JSON.stringify(x)).join(", ")} is not a registered read-only scope of ${String(scope.provider)} (${entry.scopes.join(", ")})`, at);
+      if (extraScopes.length) add("oauth-scope-not-allowed", `auth.oauth: scope ${extraScopes.map((x) => JSON.stringify(x)).join(", ")} is not a registered read-only scope of ${String(scope.provider)} (${entry.scopes.join(", ") || "it has none: declare []"})`, at);
       if ((scope.flow === "broker" || scope.flow === "direct") && scope.flow !== entry.flow) {
         add("oauth-flow-mismatch", `auth.oauth: flow must be "${entry.flow}" for ${String(scope.provider)}`, at);
       }

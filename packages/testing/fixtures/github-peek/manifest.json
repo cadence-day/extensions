@@ -1,0 +1,155 @@
+{
+  "contractVersion": 1,
+  "id": "github-peek",
+  "name": "GitHub peek",
+  "summary": "Pull requests and commits of a fragment",
+  "icon": "git-pull-request",
+  "version": "1.0.0",
+  "author": {
+    "name": "Example Developer",
+    "kind": "community"
+  },
+  "reference": "https://docs.github.com/en/graphql",
+  "engine": {
+    "sdk": "^1.5.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "capabilities": [
+    {
+      "id": "auth.oauth",
+      "scope": {
+        "provider": "github",
+        "scopes": [],
+        "pkce": "S256",
+        "flow": "broker"
+      },
+      "reason": "Reads your pull requests and commits. It can't change anything on GitHub."
+    },
+    {
+      "id": "network.fetch",
+      "scope": {
+        "hosts": [
+          {
+            "host": "api.github.com",
+            "pathPrefix": "/graphql",
+            "methods": [
+              "POST"
+            ],
+            "graphql": "query-only"
+          },
+          {
+            "host": "api.github.com",
+            "pathPrefix": "/search/commits",
+            "methods": [
+              "GET"
+            ]
+          }
+        ],
+        "maxResponseKb": 512,
+        "perHour": 120
+      },
+      "reason": "Asks GitHub for your pull requests and commits in this fragment."
+    },
+    {
+      "id": "links.open",
+      "scope": {
+        "hosts": [
+          {
+            "host": "github.com",
+            "pathPrefix": "/"
+          }
+        ]
+      },
+      "reason": "Opens a pull request on github.com when you tap it."
+    }
+  ],
+  "preferences": [
+    {
+      "key": "hidePrivateNames",
+      "type": "boolean",
+      "default": false,
+      "labelKey": "pref.hidePrivateNames"
+    }
+  ],
+  "widgets": [
+    {
+      "key": "work",
+      "titleKey": "widget.work.title",
+      "descriptionKey": "widget.work.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": {
+    "key": "work"
+  },
+  "data": {
+    "items": [
+      {
+        "key": "oauth.token",
+        "plain": "Your GitHub sign-in, kept in this iPhone's Keychain",
+        "fields": [
+          "access_token",
+          "refresh_token",
+          "expires_at"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "github.work",
+        "plain": "Your pull requests and commits, read live, never stored",
+        "fields": [
+          "number",
+          "title",
+          "url",
+          "repository",
+          "author date"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.work.title": "GitHub",
+      "widget.work.description": "Your commits and pull requests in this fragment",
+      "pref.hidePrivateNames": "Hide private names",
+      "commits": "{count} commits",
+      "commits.atLeast": "At least {count} commits",
+      "private.pull": "Private pull request",
+      "private.repo": "Private repository",
+      "open": "Open on GitHub",
+      "partial": "Some repositories could not be read",
+      "empty.none": "No GitHub activity in this fragment",
+      "empty.refused": "Choose which repositories Cadence can see",
+      "empty.unread": "Can't reach GitHub right now"
+    }
+  }
+}

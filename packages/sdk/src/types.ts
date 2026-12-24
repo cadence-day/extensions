@@ -140,7 +140,7 @@ export interface LinkHostGrant {
 export interface OAuthScope {
   /** A provider id in the registry: "strava". */
   provider: string;
-  /** A non-empty subset of the registry's read-only scopes for that provider. */
+  /** A non-empty subset of the registry's read-only scopes for that provider; `[]` only when the registry lists none (`github`). */
   scopes: string[];
   /** Always "S256": the engine always uses PKCE, even where the provider ignores it. */
   pkce: "S256";
@@ -308,11 +308,18 @@ export type CapabilityResults = Partial<Record<Exclude<CapabilityId, "network.fe
  *   learns nothing), or a provider request failed in transit (the token is kept).
  * - `unavailable.flag`, `.reviewBuild`, `.guest`: the build or account has it off.
  * - `unavailable.permission`: an OS permission is not granted, or (provider
- *   extensions) the account is not connected.
+ *   extensions) the account is not connected. That includes a provider whose
+ *   client id the user brings (`clientId: "user"`) and has not entered yet:
+ *   both are put right on the same settings screen.
  * - `unavailable.reconnect` (1.2.0): the provider refused the refresh, or
  *   answered 401 after one; the token is deleted and the user must reconnect.
  * - `unavailable.disabled` (1.2.0): Cadence's kill switch turned the
  *   extension, or this version of it, off.
+ *
+ * A permission the provider refuses is not one of these, and not a lost
+ * sign-in: a 403 with a JSON body, or a GraphQL 200 with `errors`, is an
+ * answer, so `select` gets it as `{ status, json }` and names its own reason
+ * (`ext.<id>.<key>`). A GraphQL answer can hold `data` and `errors` at once.
  */
 export type EmptyReason =
   | "no-data"

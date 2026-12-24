@@ -192,7 +192,7 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
   });
 
   it("lists Linear as a broker provider with `read` and one query-only GraphQL POST host", () => {
-    expect(Object.keys(OAUTH_PROVIDERS)).toEqual(["strava", "linear"]);
+    expect(Object.keys(OAUTH_PROVIDERS)).toEqual(["strava", "linear", "github", "spotify"]);
     expect(Object.isFrozen(OAUTH_PROVIDERS.linear!.hosts[0])).toBe(true);
     expect(OAUTH_PROVIDERS.linear).toEqual({
       flow: "broker",
@@ -206,9 +206,52 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
     expect(checkFetchRequest(scope, { ...at, method: "GET" })).toBeNull();
   });
 
+  it("lists GitHub as a broker provider with no scopes, a query-only /graphql and a GET on /search/commits, and nothing beside them", () => {
+    expect(OAUTH_PROVIDERS.github).toEqual({
+      flow: "broker",
+      scopes: [],
+      hosts: [
+        { host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" },
+        { host: "api.github.com", pathPrefix: "/search/commits", methods: ["GET"] },
+      ],
+    });
+    const scope = { hosts: [...OAUTH_PROVIDERS.github!.hosts], maxResponseKb: 512, perHour: 120 };
+    const url = (path: string, method: "GET" | "POST", query = "{ viewer { login } }") =>
+      checkFetchRequest(scope, { host: "api.github.com", path, method, ...(method === "POST" ? { body: { query } } : {}) })?.url ?? null;
+    expect(url("/graphql", "POST")).toBe("https://api.github.com/graphql");
+    expect(url("/search/commits", "GET")).toBe("https://api.github.com/search/commits");
+    expect(url("/graphql", "POST", 'mutation { closePullRequest(input: { pullRequestId: "x" }) { clientMutationId } }')).toBeNull();
+    expect(url("/graphql", "GET")).toBeNull();
+    expect(url("/search/commits", "POST")).toBeNull();
+    for (const sibling of ["/search/code", "/search/commitsx", "/search", "/user", "/user/repos", "/repos/acme/app/contents/README.md", "/graphqlx"]) {
+      expect([sibling, url(sibling, "GET"), url(sibling, "POST")]).toEqual([sibling, null, null]);
+    }
+  });
+
+  it("lists Spotify as a direct provider with the user's client id, one scope and a GET on recently-played, and nothing beside it", () => {
+    expect(OAUTH_PROVIDERS.spotify).toEqual({
+      flow: "direct",
+      clientId: "user",
+      scopes: ["user-read-recently-played"],
+      hosts: [{ host: "api.spotify.com", pathPrefix: "/v1/me/player/recently-played", methods: ["GET"] }],
+    });
+    const scope = { hosts: [...OAUTH_PROVIDERS.spotify!.hosts], maxResponseKb: 512, perHour: 60 };
+    const url = (path: string) => checkFetchRequest(scope, { host: "api.spotify.com", path, method: "GET", query: { limit: 50 } })?.url ?? null;
+    expect(url("/v1/me/player/recently-played")).toBe("https://api.spotify.com/v1/me/player/recently-played?limit=50");
+    for (const sibling of ["/v1/me", "/v1/me/player", "/v1/me/player/currently-playing", "/v1/me/player/recently-playedx", "/v1/me/top/tracks"]) expect([sibling, url(sibling)]).toEqual([sibling, null]);
+    expect(checkFetchRequest(scope, { host: "api.spotify.com", path: "/v1/me/player/recently-played", method: "POST", body: {} })).toBeNull();
+  });
+
+  it("a client id the user brings goes only with the direct flow: the broker holds Cadence's credentials", () => {
+    const users = Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientId !== undefined);
+    expect(users).toEqual(["spotify"]);
+    for (const id of users) expect([OAUTH_PROVIDERS[id]!.clientId, OAUTH_PROVIDERS[id]!.flow]).toEqual(["user", "direct"]);
+  });
+
   it("holds only hosts and prefixes an extension could legally declare", () => {
+    // Only GitHub has no scopes: its permissions are set in the app's registration.
+    expect(Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.scopes.length === 0)).toEqual(["github"]);
     for (const entry of Object.values(OAUTH_PROVIDERS)) {
-      expect(entry.scopes.length).toBeGreaterThan(0);
       for (const h of entry.hosts) {
         expect(hostProblem(h.host)).toBeNull();
         expect(isCleanPath(h.pathPrefix)).toBe(true);
