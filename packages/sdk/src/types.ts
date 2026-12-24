@@ -36,8 +36,13 @@ export const CONTRACT_VERSION = 1 as const;
  * `openLink` (`checkLinkUrl`). A manifest can never certify itself:
  * certification is Cadence's, recorded in the app. An extension that uses
  * any of them declares `engine.sdk: "^1.5.0"`.
+ * 1.6.0 adds, without breaking 1.5.0, three things a provider can be
+ * (`OAuthProviderEntry`): without scopes (`scopes: []`), without PKCE (`pkce:
+ * "none"`), and signed in to with the user's own OAuth client (`clientId`,
+ * `clientSecret`), which the manifest declares as a Keychain data item. An
+ * extension for such a provider declares `engine.sdk: "^1.6.0"`.
  */
-export const SDK_VERSION = "1.5.0";
+export const SDK_VERSION = "1.6.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -140,10 +145,10 @@ export interface LinkHostGrant {
 export interface OAuthScope {
   /** A provider id in the registry: "strava". */
   provider: string;
-  /** A non-empty subset of the registry's read-only scopes for that provider. */
+  /** A non-empty subset of the registry's read-only scopes for that provider; `[]` only when the registry lists none (`github`). */
   scopes: string[];
-  /** Always "S256": the engine always uses PKCE, even where the provider ignores it. */
-  pkce: "S256";
+  /** "S256": the engine uses PKCE, even where the provider ignores it. "none" (1.6.0) only, and always, when the registry says the provider has none. */
+  pkce: "S256" | "none";
   /** Must equal the registry's flow for the provider. */
   flow: OAuthFlow;
 }
@@ -308,11 +313,18 @@ export type CapabilityResults = Partial<Record<Exclude<CapabilityId, "network.fe
  *   learns nothing), or a provider request failed in transit (the token is kept).
  * - `unavailable.flag`, `.reviewBuild`, `.guest`: the build or account has it off.
  * - `unavailable.permission`: an OS permission is not granted, or (provider
- *   extensions) the account is not connected.
+ *   extensions) the account is not connected. That includes a provider whose
+ *   client id the user brings (`clientId: "user"`) and has not entered yet:
+ *   both are put right on the same settings screen.
  * - `unavailable.reconnect` (1.2.0): the provider refused the refresh, or
  *   answered 401 after one; the token is deleted and the user must reconnect.
  * - `unavailable.disabled` (1.2.0): Cadence's kill switch turned the
  *   extension, or this version of it, off.
+ *
+ * A permission the provider refuses is not one of these, and not a lost
+ * sign-in: a 403 with a JSON body, or a GraphQL 200 with `errors`, is an
+ * answer, so `select` gets it as `{ status, json }` and names its own reason
+ * (`ext.<id>.<key>`). A GraphQL answer can hold `data` and `errors` at once.
  */
 export type EmptyReason =
   | "no-data"

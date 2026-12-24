@@ -199,16 +199,19 @@
       }
     },
     "oauthScope": {
-      "description": "SDK 1.2.0 (PRD 11.1). provider, scopes and flow must match the provider registry (OAUTH_PROVIDERS). The capability's reason is shown before Connect.",
+      "description": "SDK 1.2.0 (PRD 11.1). provider, scopes and flow must match the provider registry (OAUTH_PROVIDERS). scopes is empty only for a provider the registry lists without scopes (github). pkce is \"none\" only for a provider the registry lists without PKCE. A provider whose client the user brings needs a Keychain data item with client_id, and client_secret where the registry asks for one (SDK 1.6.0). The capability's reason is shown before Connect.",
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "scopes", "pkce", "flow"],
       "properties": {
         "provider": { "type": "string", "minLength": 1 },
-        "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
-        "pkce": { "const": "S256" },
+        "scopes": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "pkce": { "enum": ["S256", "none"] },
         "flow": { "enum": ["broker", "direct"] }
-      }
+      },
+      "if": { "properties": { "provider": { "enum": ["github"] } }, "required": ["provider"] },
+      "then": { "properties": { "scopes": { "maxItems": 0 } } },
+      "else": { "properties": { "scopes": { "minItems": 1 } } }
     },
     "linksScope": {
       "description": "SDK 1.5.0. Where an openLink press may point: exact lower-case hosts (https implied) and path prefixes. The engine opens a link only on the user's tap, in its in-app browser, and only an https URL on a declared host, inside a declared prefix at a segment boundary, with no user info, port, query string or fragment, at most 2048 characters (checkLinkUrl). packages/check refuses links.open beside health.hourly, location.segments or calendar.events.",

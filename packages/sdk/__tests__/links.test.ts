@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTHOR_EMAIL_MAX_CHARS, LINK_URL_MAX_CHARS, SDK_VERSION, checkLinkUrl, checkPress, isPlainEmail, referenceProblem, resolvePress,
+  AUTHOR_EMAIL_MAX_CHARS, LINK_URL_MAX_CHARS, checkLinkUrl, checkPress, isPlainEmail, referenceProblem, resolvePress,
   type LinkHostGrant, type PressSite,
 } from "../src/index";
 
@@ -9,12 +9,6 @@ const LINEAR: LinkHostGrant = { host: "linear.app", pathPrefix: "/cadence/issue"
 const widget: PressSite = { surface: "widget", mode: "live", hasDetail: true, links: STRAVA };
 const detail: PressSite = { surface: "detail", mode: "live", hasDetail: false, links: STRAVA };
 const press = (url: unknown) => ({ action: "openLink", params: { url } });
-
-describe("SDK 1.5.0", () => {
-  it("is the contract version", () => {
-    expect(SDK_VERSION).toBe("1.5.0");
-  });
-});
 
 describe("checkLinkUrl (openLink, SDK 1.5.0)", () => {
   it.each([

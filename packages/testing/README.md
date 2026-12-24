@@ -3,7 +3,7 @@
 A fake engine host for extension tests: `createFakeHost(definition, options)`
 resolves only declared and granted capabilities, supplies `ui` and `format`,
 and builds the element the real host would render. Synthetic fixtures live in
-`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0, `hour-map` 1.4.0, `links-peek` 1.5.0; the `bad-*`
+`fixtures/` in the repository (`day-peek` is the 1.0.0 example, `day-agenda` the 1.1.0 one, `strava-peek` 1.2.0, `hour-health` 1.3.0, `hour-map` 1.4.0, `links-peek` 1.5.0, `github-peek` and `spotify-peek` those providers; the `bad-*`
 fixtures are for `packages/check` tests). Fixtures are not in the npm package.
 
 Since SDK contract 1.1.0 it runs the engine's rules, not just the extension:
@@ -30,7 +30,8 @@ Since SDK 1.2.0 it plays a provider account (`fixtures/strava-peek` is the
 example):
 
 - `provider: { connection, respond, refresh }`. `connection` is `connected`
-  (default), `disconnected` (`unavailable.permission`) or `reconnect`
+  (default), `disconnected` (`unavailable.permission`, also what a user who
+  has not entered their own client id gets) or `reconnect`
   (`unavailable.reconnect`). `respond(request)` answers each request the
   engine makes: `{ status, json }`, `{ status, text }`, `"network-error"` or
   `"timeout"`.
@@ -42,6 +43,12 @@ example):
   gets; results are keyed by the query's `key`.
 - `host.provider` exposes `connection`, `requests` (what was sent, header
   included), `refreshes`, `connect()` and `disconnect()`.
+- `githubReplies` and `spotifyReplies` build those providers' synthetic answers
+  for `respond`: `graphql`, `recentlyPlayed`, and the ones that are
+  not data: `graphqlRefused` (a 200 with `FORBIDDEN` or `INSUFFICIENT_SCOPES`),
+  `forbidden` (a 403), `rateLimited`. A refusal reaches `select` and leaves
+  `host.provider.connection` at `connected`. `fixtures/github-peek` and
+  `fixtures/spotify-peek` are the examples.
 - `disabled: true` is the kill switch: `unavailable.disabled` before any
   request.
 

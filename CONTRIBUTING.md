@@ -82,11 +82,17 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
 `packages/check`:
 
 - **Name a provider, never add one.** `auth.oauth`'s scope is `{ provider,
-  scopes, pkce: "S256", flow }`. The provider, its read-only scopes and its
-  flow must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
+  scopes, pkce, flow }`. The provider, its read-only scopes, its flow and its
+  `pkce` (`"S256"`, or `"none"` where the provider has no PKCE) must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
   `activity:read`, flow `broker`; `linear`, scope `read`, flow `broker`,
-  `api.linear.app/graphql` `POST` `query-only`). Its `reason` is shown before "Connect". It
-  is never `optional`, and an extension has at most one.
+  `api.linear.app/graphql` `POST` `query-only`; `github`, no scopes, flow
+  `broker`, `api.github.com/graphql` `POST` `query-only`; `spotify`, scope
+  `user-read-recently-played`, flow `direct`,
+  `api.spotify.com/v1/me/player/recently-played` `GET`, with the client id of
+  the user's own Spotify app, `clientId: "user"`). `scopes` is `[]` only
+  for a provider listed without scopes (`github`: what Cadence may read is set
+  in its registration there). Its `reason` is shown before "Connect". It is
+  never `optional`, and an extension has at most one.
 - **Declare every request.** `network.fetch`'s scope is `{ hosts: [{ host,
   pathPrefix, methods, graphql? }], maxResponseKb, perHour }`. Each host is an
   exact lower-case HTTPS host name (no scheme, port, IP address or wildcard),
@@ -102,17 +108,33 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
   `encrypted: "keychain"`, `sync: "device-only"`, `backup: "excluded"`,
   `retention: { kind: "until-deleted" }`, `deletable: true`, `exportable:
   false`, `appPrivacy: []`.
+- **The user's own client (SDK 1.6.0).** Where the registry says `clientId:
+  "user"` (`spotify`), each user registers an app at the provider and enters
+  its client id on the phone; with `clientSecret: "user"`, its secret too. The
+  engine keeps both and your code never sees them, so declare them like the
+  token: a data item with the same values whose `fields` name `client_id` (and
+  `client_secret`). These providers, and `github`, need `"^1.6.0"`.
+- **One round of requests.** `request` gets the fragment, never an earlier
+  answer, so a request can't depend on another. Ask for everything in one
+  GraphQL query and filter in `select`.
 - **Still no `fetch`.** Your code asks with a query, `{ capability:
   "network.fetch", key, params: { host, path, method, query?, body? } }`; the
   engine checks it (`checkFetchRequest`), attaches the token and returns
   `results["network.fetch"][key]` as `{ status, json }`, never headers. You
   never see the token. When the account is not connected the widget gets
-  `unavailable.permission`; after a refused refresh, `unavailable.reconnect`;
+  `unavailable.permission` (a client id the user has not entered yet
+  included); after a refused refresh, `unavailable.reconnect`;
   when Cadence turns the extension off, `unavailable.disabled`.
+- **A refused permission is an answer, not a lost sign-in.** A 403 with a JSON
+  body, or a GraphQL 200 with `errors`, reaches your `select`. Give it its own
+  words (`{ status: "empty", reason: "ext.<id>.<key>" }`), and never draw it, a
+  failed request (`no-data`) or a missing key as "nothing here".
 
 Test it with `createFakeHost(ext, { provider: { respond, connection, refresh } })`:
 `host.provider.requests` shows what the engine sent (with the fake token),
-and `connect()` / `disconnect()` move between states.
+and `connect()` / `disconnect()` move between states. `githubReplies` and
+`spotifyReplies` build those providers' answers, refusals and rate limits
+included.
 
 **A new provider, scope or host** needs Cadence to register an OAuth app at the
 provider and to add it to the broker and the engine. Open an issue naming the
