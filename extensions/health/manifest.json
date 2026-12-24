@@ -44,7 +44,7 @@
           "max": 7
         }
       },
-      "reason": "Shows your Apple Health totals for the hour you open, and 7 days of one metric. Read on this phone only."
+      "reason": "Shows Apple Health totals for the hour you open and nearby hours, and 7 days of one metric. Read on this phone only."
     }
   ],
   "preferences": [
