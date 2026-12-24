@@ -6,12 +6,12 @@
   "icon": "bicycle",
   "version": "1.0.0",
   "author": { "name": "Cadence", "kind": "cadence" },
-  "engine": { "sdk": "^1.2.0" },
+  "engine": { "sdk": "^1.6.0" },
   "platforms": ["ios"],
   "capabilities": [
     {
       "id": "auth.oauth",
-      "scope": { "provider": "strava", "scopes": ["activity:read"], "pkce": "S256", "flow": "broker" },
+      "scope": { "provider": "strava", "scopes": ["activity:read"], "pkce": "none", "flow": "direct" },
       "reason": "Reads your Strava activities. It can't change anything in Strava."
     },
     {
@@ -45,6 +45,19 @@
         "key": "oauth.token",
         "plain": "Your Strava sign-in, kept in this iPhone's Keychain",
         "fields": ["access_token", "refresh_token", "expires_at", "scope"],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": { "kind": "until-deleted" },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "oauth.client",
+        "plain": "The Client ID and Client Secret of your own Strava app, kept in this iPhone's Keychain and sent only to Strava",
+        "fields": ["client_id", "client_secret"],
         "store": "device-keychain",
         "encrypted": "keychain",
         "sync": "device-only",

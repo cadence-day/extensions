@@ -78,13 +78,14 @@ and `element()` run the same rules as the app.
 ### Provider extensions: `auth.oauth` and `network.fetch` (SDK 1.2.0)
 
 A provider extension reads the user's own account at a provider such as
-Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
+Strava. It needs `"engine": { "sdk": "^1.2.0" }` or later. The rules, all checked by
 `packages/check`:
 
 - **Name a provider, never add one.** `auth.oauth`'s scope is `{ provider,
   scopes, pkce, flow }`. The provider, its read-only scopes, its flow and its
   `pkce` (`"S256"`, or `"none"` where the provider has no PKCE) must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
-  `activity:read`, flow `broker`; `linear`, scope `read`, flow `broker`,
+  `activity:read`, flow `direct`, `pkce: "none"`, with the client id and
+  secret of the user's own Strava app; `linear`, scope `read`, flow `broker`,
   `api.linear.app/graphql` `POST` `query-only`; `github`, no scopes, flow
   `broker`, `api.github.com/graphql` `POST` `query-only`; `spotify`, scope
   `user-read-recently-played`, flow `direct`,
@@ -109,8 +110,9 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
   `retention: { kind: "until-deleted" }`, `deletable: true`, `exportable:
   false`, `appPrivacy: []`.
 - **The user's own client (SDK 1.6.0).** Where the registry says `clientId:
-  "user"` (`spotify`), each user registers an app at the provider and enters
-  its client id on the phone; with `clientSecret: "user"`, its secret too. The
+  "user"` (`spotify`, `strava`), each user registers an app at the provider and
+  enters its client id on the phone; with `clientSecret: "user"` (`strava`),
+  its secret too. The
   engine keeps both and your code never sees them, so declare them like the
   token: a data item with the same values whose `fields` name `client_id` (and
   `client_secret`). These providers, and `github`, need `"^1.6.0"`.
