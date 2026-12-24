@@ -141,7 +141,7 @@ describe("every rule has a failing case", () => {
     ["host-invalid", "a wildcard host", () => provider((m) => { cap(m, "network.fetch").scope.hosts[0].host = "*.strava.com"; })],
     ["provider-unknown", "a provider the registry lacks", () => provider((m) => { cap(m, "auth.oauth").scope.provider = "dropbox"; })],
     ["oauth-scope-not-allowed", "a write scope", () => provider((m) => { cap(m, "auth.oauth").scope.scopes = ["activity:write"]; })],
-    ["oauth-flow-mismatch", "direct flow for a broker provider", () => provider((m) => { cap(m, "auth.oauth").scope.flow = "direct"; })],
+    ["oauth-flow-mismatch", "broker flow for a direct provider", () => provider((m) => { cap(m, "auth.oauth").scope.flow = "broker"; })],
     ["fetch-needs-oauth", "network.fetch without auth.oauth (rule 1)", () => provider((m) => { m.capabilities = m.capabilities.filter((c: { id: string }) => c.id !== "auth.oauth"); m.widgets[0].requires = ["network.fetch"]; })],
     ["fetch-outside-registry", "a host outside the provider's registry entry (rule 2)", () => provider((m) => { cap(m, "network.fetch").scope.hosts[0].host = "api.example.com"; })],
     ["fetch-with-sensor-data", "network.fetch beside calendar.events (rule 3)", () => provider((m) => { m.capabilities.push({ id: "calendar.events", scope: { fields: ["time"], window: { kind: "fragment" } }, reason: "x" }); })],
@@ -387,18 +387,20 @@ describe("provider extensions (SDK 1.2.0, PRD §11.1 rules 1 to 6)", () => {
 
   describe("github and spotify", () => {
     const peek = (id: "github" | "spotify", edit: (m: any) => void = () => {}) => { const m = json(join(FIXTURES, `${id}-peek`, "manifest.json")); edit(m); return m; }; // eslint-disable-line @typescript-eslint/no-explicit-any
-    /** auth.oauth alone, for `provider` with `scopes`. */
+    /** auth.oauth alone, for `provider` with `scopes`; its pkce and client item as the registry wants them. */
     const signIn = (provider: string, flow: string, scopes: unknown) => peek("github", (m) => {
-      cap(m, "auth.oauth").scope = { provider, scopes, pkce: "S256", flow };
+      const entry = OAUTH_PROVIDERS[provider];
+      const fields = [...(entry?.clientId ? ["client_id"] : []), ...(entry?.clientSecret ? ["client_secret"] : [])];
+      cap(m, "auth.oauth").scope = { provider, scopes, pkce: entry?.pkce ?? "S256", flow };
       m.capabilities = m.capabilities.filter((c: { id: string }) => c.id !== "network.fetch");
       m.widgets[0].requires = ["auth.oauth"];
-      if (provider === "spotify") m.data.items.push({ ...m.data.items[0], key: "oauth.client", fields: ["client_id"] });
+      if (fields.length) m.data.items.push({ ...m.data.items[0], key: "oauth.client", fields });
     });
     const PLAYED = "user-read-recently-played";
 
     it("an empty scope list passes only for a provider whose registry entry has none", () => {
       expect(pcodes(signIn("github", "broker", []))).toEqual([]);
-      for (const [p, flow] of [["strava", "broker"], ["linear", "broker"], ["spotify", "direct"]] as const) expect([p, pcodes(signIn(p, flow, []))]).toEqual([p, ["scope-invalid"]]);
+      for (const [p, flow] of [["strava", "direct"], ["linear", "broker"], ["spotify", "direct"]] as const) expect([p, pcodes(signIn(p, flow, []))]).toEqual([p, ["scope-invalid"]]);
       // Unknown provider, or no registry: no exception to claim.
       expect(pcodes(signIn("tasks", "broker", [])).sort()).toEqual(["provider-unknown", "scope-invalid"]);
       expect(codes(validateManifest(signIn("github", "broker", []), SDK_VERSION)).sort()).toEqual(["provider-unknown", "scope-invalid"]);
@@ -441,7 +443,7 @@ describe("provider extensions (SDK 1.2.0, PRD §11.1 rules 1 to 6)", () => {
       expect(what(none, none)).toEqual([]);
       expect(capabilityWidenings(none, signIn("github", "broker", ["repo"]))).toEqual([{ capability: "auth.oauth", what: "scopes", from: [], to: ["repo"] }]);
       expect(what(signIn("github", "broker", ["repo"]), none)).toEqual([]);
-      expect(what(signIn("strava", "broker", ["activity:read"]), none)).toEqual(["auth.oauth:provider"]);
+      expect(what(signIn("strava", "direct", ["activity:read"]), none)).toEqual(["auth.oauth:provider", "auth.oauth:flow"]);
       expect(what(none, music)).toEqual(["auth.oauth:provider", "auth.oauth:scopes"]);
       expect(capabilityWidenings(music, signIn("spotify", "broker", [PLAYED]))).toEqual([{ capability: "auth.oauth", what: "flow", from: "direct", to: "broker" }]);
       expect(what(signIn("spotify", "broker", [PLAYED]), music)).toEqual([]);
@@ -526,8 +528,7 @@ describe("provider extensions (SDK 1.2.0, PRD §11.1 rules 1 to 6)", () => {
     it("refuses dropping query-only where the registry has it", () => {
       const reg = { linear: { flow: "broker" as const, scopes: ["read"], hosts: [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST" as const], graphql: "query-only" as const }] } };
       const m = (graphql?: string) => provider((x) => {
-        cap(x, "auth.oauth").scope.provider = "linear";
-        cap(x, "auth.oauth").scope.scopes = ["read"];
+        cap(x, "auth.oauth").scope = { provider: "linear", scopes: ["read"], pkce: "S256", flow: "broker" };
         cap(x, "network.fetch").scope.hosts = [{ host: "api.linear.app", pathPrefix: "/graphql", methods: ["POST"], ...(graphql ? { graphql } : {}) }];
       });
       expect(codes(validateManifest(m(), SDK_VERSION, { providers: reg }))).toEqual(["fetch-outside-registry"]);
@@ -999,7 +1000,7 @@ describe("SDK 1.5.0: author.email, reference, no self-certification, links.open"
     });
     it("is allowed beside the provider capabilities (the Strava case)", () => {
       const m = provider((x) => {
-        x.engine.sdk = "^1.5.0";
+        x.engine.sdk = "^1.6.0";
         x.capabilities.push({ id: "links.open", scope: { hosts: [{ host: "www.strava.com", pathPrefix: "/activities/" }] }, reason: "Opens an activity on Strava when you tap View on Strava." });
       });
       expect(pcodes(m)).toEqual([]);

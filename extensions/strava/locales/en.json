@@ -21,7 +21,7 @@
   "activity.view": "View on Strava",
   "attribution": "Powered by Strava",
   "empty.none": "No Strava activity started in this fragment",
-  "empty.notConnected": "Connect Strava in Settings, Extensions, to see your activities here",
+  "empty.notConnected": "Set up Strava in Settings, Extensions, with your own Strava app, to see your activities here",
   "empty.rateLimited": "Strava is busy right now. Your activities will show again in a few minutes",
   "sport.Ride": "Ride",
   "sport.Run": "Run",

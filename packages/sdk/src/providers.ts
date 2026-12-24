@@ -44,9 +44,15 @@ export interface OAuthProviderEntry {
 export type OAuthProviderRegistry = Readonly<Record<string, OAuthProviderEntry>>;
 
 export const OAUTH_PROVIDERS: OAuthProviderRegistry = deepFreeze({
-  /** Broker flow: the token exchange needs the client secret (cadence-app-database `extension-oauth`). */
+  /**
+   * Direct flow with the user's own Strava app. Strava has no PKCE and asks for
+   * the client secret on exchange, refresh and revoke, so the user enters both.
+   */
   strava: {
-    flow: "broker",
+    flow: "direct",
+    clientId: "user",
+    clientSecret: "user",
+    pkce: "none",
     scopes: ["activity:read"],
     hosts: [{ host: "www.strava.com", pathPrefix: "/api/v3/", methods: ["GET"] }],
   },

@@ -182,10 +182,13 @@ describe("keys and responses", () => {
 });
 
 describe("OAUTH_PROVIDERS (the registry's public part)", () => {
-  it("is frozen and lists Strava as a broker provider with one read-only scope and one GET host", () => {
+  it("is frozen and lists Strava as a direct provider with the user's client id and secret, no PKCE, one read-only scope and one GET host", () => {
     expect(Object.isFrozen(OAUTH_PROVIDERS) && Object.isFrozen(OAUTH_PROVIDERS.strava!.hosts[0])).toBe(true);
     expect(OAUTH_PROVIDERS.strava).toEqual({
-      flow: "broker",
+      flow: "direct",
+      clientId: "user",
+      clientSecret: "user",
+      pkce: "none",
       scopes: ["activity:read"],
       hosts: [{ host: "www.strava.com", pathPrefix: "/api/v3/", methods: ["GET"] }],
     });
@@ -244,7 +247,8 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
       // Without PKCE only a client secret ties a code to the app that asked for it.
       if (e.pkce === "none") expect([id, e.flow === "broker" || e.clientSecret === "user"]).toEqual([id, true]);
     }
-    expect(Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientId)).toEqual(["spotify"]);
+    expect(Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientId)).toEqual(["strava", "spotify"]);
+    expect(Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientSecret)).toEqual(["strava"]);
   });
 
   it("holds only hosts and prefixes an extension could legally declare", () => {

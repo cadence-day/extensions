@@ -13,7 +13,8 @@ export type MessageKey = keyof typeof en;
 export const reasonKey = (key: MessageKey): string => `ext.strava.${key}`;
 
 /**
- * What a not-ready state draws. Not connected (`unavailable.permission`) is
+ * What a not-ready state draws. Not connected, or no client
+ * id and secret entered yet (both `unavailable.permission`), is
  * the extension's own quiet line pointing to Settings, never a sign-in
  * prompt. Every other engine reason (`unavailable.reconnect`,
  * `unavailable.disabled`, `no-data` for offline or a timeout) is passed

@@ -144,11 +144,11 @@ describe("activities widget", () => {
     }
   });
 
-  it("points to Settings when Strava is not connected, never a sign-in prompt, and sends nothing", async () => {
+  it("points to Settings when Strava is not set up or not connected, never a sign-in prompt, and sends nothing", async () => {
     const h = rowsHost([act_(START)], { provider: { connection: "disconnected" } });
     const tree = await widget(h);
     expect(reasonOf(tree)).toBe("ext.strava.empty.notConnected");
-    expect(h.t("empty.notConnected")).toMatch(/Settings/);
+    expect(h.t("empty.notConnected")).toMatch(/Settings.*your own Strava app/);
     expect(buttons(tree)).toEqual([]);
     expect(h.provider.requests).toEqual([]);
     // Without the grants the engine does not mount the widget at all.

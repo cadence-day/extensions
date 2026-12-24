@@ -12,7 +12,7 @@
   },
   "reference": "https://developers.strava.com",
   "engine": {
-    "sdk": "^1.5.0"
+    "sdk": "^1.6.0"
   },
   "platforms": [
     "ios"
@@ -26,8 +26,8 @@
         "scopes": [
           "activity:read"
         ],
-        "pkce": "S256",
-        "flow": "broker"
+        "pkce": "none",
+        "flow": "direct"
       },
       "reason": "Reads the Strava activities you can see. It can't change anything in Strava."
     },
@@ -103,6 +103,24 @@
         "appPrivacy": []
       },
       {
+        "key": "oauth.client",
+        "plain": "The Client ID and Client Secret of your own Strava app, kept in this iPhone's Keychain and sent only to Strava",
+        "fields": [
+          "client_id",
+          "client_secret"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
         "key": "strava.activities",
         "plain": "Your Strava activities (name, sport, start time, moving time, distance), read live from Strava when you open a fragment, shown only to you, never stored",
         "fields": [
@@ -150,7 +168,7 @@
       "activity.view": "View on Strava",
       "attribution": "Powered by Strava",
       "empty.none": "No Strava activity started in this fragment",
-      "empty.notConnected": "Connect Strava in Settings, Extensions, to see your activities here",
+      "empty.notConnected": "Set up Strava in Settings, Extensions, with your own Strava app, to see your activities here",
       "empty.rateLimited": "Strava is busy right now. Your activities will show again in a few minutes",
       "sport.Ride": "Ride",
       "sport.Run": "Run",

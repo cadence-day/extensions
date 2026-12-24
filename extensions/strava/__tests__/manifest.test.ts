@@ -28,14 +28,14 @@ describe("strava manifest and package", () => {
     expect(manifest.author).toEqual({ name: "Bruno Adam", email: "bruno@cadence.day", kind: "community" });
     expect(manifest.reference).toBe("https://developers.strava.com");
     expect(JSON.stringify({ ...manifest, locales: undefined })).not.toMatch(/"(certified|certifiedBy|verified)"/);
-    expect(manifest.engine.sdk).toBe("^1.5.0");
+    expect(manifest.engine.sdk).toBe("^1.6.0");
     expect(manifest.platforms).toEqual(["ios"]);
     expect(manifest.flag).toBe("strava");
   });
 
-  it("asks for the narrowest grants that work: activity:read by the broker, GET under /api/v3/, links under /activities/", () => {
+  it("asks for the narrowest grants that work: activity:read with the user's own app, GET under /api/v3/, links under /activities/", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["auth.oauth", "network.fetch", "links.open"]);
-    expect(cap("auth.oauth")!.scope).toEqual({ provider: "strava", scopes: ["activity:read"], pkce: "S256", flow: "broker" });
+    expect(cap("auth.oauth")!.scope).toEqual({ provider: "strava", scopes: ["activity:read"], pkce: "none", flow: "direct" });
     expect(cap("network.fetch")!.scope).toEqual({
       hosts: [{ host: "www.strava.com", pathPrefix: "/api/v3/", methods: ["GET"] }],
       maxResponseKb: 256,
@@ -53,18 +53,25 @@ describe("strava manifest and package", () => {
   it("is a new extension for the bump workflow (a widening the owner reviews), and narrower than the registry", () => {
     expect(capabilityWidenings(null, manifest)).toEqual([{ capability: "*", what: "new-extension", from: null, to: "strava" }]);
     const registry = { capabilities: [
-      { id: "auth.oauth", scope: { provider: "strava", scopes: [...OAUTH_PROVIDERS.strava!.scopes], pkce: "S256", flow: "broker" } },
+      { id: "auth.oauth", scope: { provider: "strava", scopes: [...OAUTH_PROVIDERS.strava!.scopes], pkce: OAUTH_PROVIDERS.strava!.pkce, flow: OAUTH_PROVIDERS.strava!.flow } },
       { id: "network.fetch", scope: { hosts: OAUTH_PROVIDERS.strava!.hosts, maxResponseKb: 512, perHour: 120 } },
       { id: "links.open", scope: { hosts: [{ host: "www.strava.com", pathPrefix: "/activities/" }] } },
     ] };
     expect(capabilityWidenings(registry, manifest)).toEqual([]);
   });
 
-  it("declares the Keychain token and live, never-stored activities: no storage.kv, so no cache", () => {
-    expect(manifest.data.items.map((i) => i.key)).toEqual(["oauth.token", "strava.activities"]);
-    expect(manifest.data.items[0]).toMatchObject({ store: "device-keychain", encrypted: "keychain", sync: "device-only", backup: "excluded", retention: { kind: "until-deleted" }, deletable: true, exportable: false, appPrivacy: [] });
-    expect(manifest.data.items[1]).toMatchObject({ store: "device-memory", sync: "device-only", retention: { kind: "not-stored" }, appPrivacy: [] });
+  it("declares the Keychain token, the user's client id and secret beside it, and live, never-stored activities: no storage.kv, so no cache", () => {
+    expect(manifest.data.items.map((i) => i.key)).toEqual(["oauth.token", "oauth.client", "strava.activities"]);
+    expect(manifest.data.items[1]!.fields).toEqual(["client_id", "client_secret"]);
+    for (const item of manifest.data.items.slice(0, 2)) expect(item).toMatchObject({ store: "device-keychain", encrypted: "keychain", sync: "device-only", backup: "excluded", retention: { kind: "until-deleted" }, deletable: true, exportable: false, appPrivacy: [] });
+    expect(manifest.data.items[2]).toMatchObject({ store: "device-memory", sync: "device-only", retention: { kind: "not-stored" }, appPrivacy: [] });
     expect(cap("storage.kv")).toBeUndefined();
+  });
+
+  it("changes the sign-in from 0.1.0: no more broker, no PKCE, and no wider data", () => {
+    const old = structuredClone(manifest) as typeof manifest;
+    Object.assign(old.capabilities[0]!.scope, { pkce: "S256", flow: "broker" });
+    expect(capabilityWidenings(old, manifest)).toEqual([{ capability: "auth.oauth", what: "pkce", from: "S256", to: "none" }]);
   });
 
   it("declares one flow widget with a detail sheet, and the code defines both", () => {
