@@ -161,7 +161,8 @@ describe("states, the same on both surfaces", () => {
     ["unreadable list", {}, () => played([{ nope: 1 }]), "ext.spotify.empty.unread"],
     ["rate limited", {}, spotifyReplies.rateLimited, "ext.spotify.empty.rateLimited"],
     ["permission refused", {}, spotifyReplies.forbidden, "ext.spotify.empty.refused"],
-    ["reconnect", {}, () => ({ status: 401, json: {} }), "unavailable.reconnect"],
+    ["reconnect", { provider: { refresh: "invalid_grant" } }, () => ({ status: 401, json: {} }), "unavailable.reconnect"],
+    ["a 401 after a refresh that worked", {}, () => ({ status: 401, json: {} }), "ext.spotify.empty.unread"],
     ["kill switch", { disabled: true }, () => played([]), "unavailable.disabled"],
   ];
   it.each(cases)("%s", async (_name, o, respond, reason) => {
