@@ -35,8 +35,8 @@ issue or a screenshot; if it gets out, replace it at Strava.
 | Detail sheet | `activities` | The seven local days ending on the fragment's day, oldest first, each with its count, moving time and distance; the open day is in the accent colour and its activities are listed with their start time, each with "View on Strava". "Previous day" and "Next day" step within the seven days (`setParams { dayOffset }`, clamped, disabled at either end). "Powered by Strava" closes the sheet. |
 
 States, all quiet: not set up or not connected is a line pointing to Settings,
-never a sign-in prompt (`ext.strava.empty.notConnected`); a refused refresh or a
-second 401 is the engine's `unavailable.reconnect`; the kill switch is
+never a sign-in prompt (`ext.strava.empty.notConnected`); a refused refresh is
+the engine's `unavailable.reconnect`; the kill switch is
 `unavailable.disabled`; a 429 says Strava is busy
 (`ext.strava.empty.rateLimited`); offline or a timeout is the engine's
 `no-data`; nothing in the fragment is `ext.strava.empty.none`.

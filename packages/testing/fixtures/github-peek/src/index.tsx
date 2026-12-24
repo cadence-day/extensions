@@ -1,11 +1,11 @@
 /**
- * A synthetic fixture for the `github` provider: `scopes: []` and one GraphQL
- * query for a fragment's commits on every branch and its pull requests, by
- * organization and repository. A widget has one round of requests, so the
- * query can't filter by the viewer's id: `select` keeps the viewer's commits
- * by login, the fragment's by author date, and each commit once. A page that
- * was not the last makes the count "At least". A preference hides private
- * names. None, refused and unread never look alike.
+ * A synthetic fixture for the `github` provider and for `followUp` (SDK
+ * 1.6.0): `scopes: []`, and two rounds of GraphQL. The first asks who the
+ * viewer is and which repositories were pushed to; the second, built from it,
+ * asks for the viewer's own commits on their branches and for pull requests.
+ * `select` keeps the fragment's commits by author date, each once. A page
+ * that was not the last makes the count "At least". A preference hides
+ * private names. None, refused and unread never look alike.
  */
 import {
   checkLinkUrl, defineExtension, type CapabilityQuery, type CapabilityResults, type ExtensionDetailProps, type ExtensionManifest,
@@ -13,22 +13,16 @@ import {
 } from "@cadence-day/extensions-sdk";
 import manifest from "../manifest.json";
 
-/** Commit ids, times and authors, never a file or a diff. `since` filters by commit date, so there is no end: a rebase only moves it later. */
-const WORK = `query Work($since: GitTimestamp!, $pulls: String!, $repos: Int!, $branches: Int!, $commits: Int!) {
-  viewer {
-    login
-    repositories(first: $repos, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) {
-      pageInfo { hasNextPage }
-      nodes {
-        ...Repo
-        pushedAt
-        refs(refPrefix: "refs/heads/", first: $branches, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) {
-          pageInfo { hasNextPage }
-          nodes { target { ... on Commit { history(first: $commits, since: $since) { pageInfo { hasNextPage } nodes { oid authoredDate author { user { login } } } } } } }
-        }
-      }
-    }
-  }
+const AFFILIATIONS = "affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]";
+const START = `query Start($repos: Int!) {
+  viewer { id login repositories(first: $repos, ${AFFILIATIONS}, orderBy: { field: PUSHED_AT, direction: DESC }) { pageInfo { hasNextPage } nodes { id pushedAt } } }
+}`;
+/** Commit ids and times, never a file or a diff. `since` filters by commit date, so there is no end: a rebase only moves it later. */
+const WORK = `query Work($me: ID!, $repos: [ID!]!, $since: GitTimestamp!, $pulls: String!, $branches: Int!, $commits: Int!) {
+  repos: nodes(ids: $repos) { ...Repo ... on Repository { refs(refPrefix: "refs/heads/", first: $branches) {
+    pageInfo { hasNextPage }
+    nodes { target { ... on Commit { history(first: $commits, since: $since, author: { id: $me }) { pageInfo { hasNextPage } nodes { oid authoredDate } } } } }
+  } } }
   pulls: search(type: ISSUE, query: $pulls, first: 20) { nodes { ... on PullRequest { number title url repository { ...Repo } } } }
 }
 fragment Repo on Repository { name isPrivate owner { login } }`;
@@ -37,21 +31,33 @@ interface Pull { number: number; title: string; url: string | null }
 interface Repo { owner: string; name: string; isPrivate: boolean; commits: number; pulls: Pull[] }
 interface Work { repos: Repo[]; commits: number; atLeast: boolean; partial: boolean }
 
-const request = (startMs: number, endMs: number): CapabilityQuery[] => {
+/* eslint-disable @typescript-eslint/no-explicit-any -- a fixture: a real extension parses each field */
+const post = (key: string, query: string, operationName: string, variables: Record<string, unknown>): CapabilityQuery => ({
+  capability: "network.fetch", key, params: { host: "api.github.com", path: "/graphql", method: "POST", body: { query, operationName, variables } },
+});
+const answer = (results: CapabilityResults, key: string) => results["network.fetch"]?.[key] as { status: number; json: any } | undefined;
+const request = () => [post("start", START, "Start", { repos: 10 })];
+/** Repositories pushed to since the fragment began: nothing else can hold its commits. */
+function followUp(results: CapabilityResults, startMs: number, endMs: number): CapabilityQuery[] {
+  const viewer = answer(results, "start")?.json?.data?.viewer;
+  if (!viewer?.repositories) return [];
   const [since, until] = [new Date(startMs).toISOString(), new Date(endMs).toISOString()];
-  const variables = { since, pulls: `is:pr author:@me updated:${since}..${until}`, repos: 10, branches: 10, commits: 20 };
-  return [{ capability: "network.fetch", key: "work", params: { host: "api.github.com", path: "/graphql", method: "POST", body: { query: WORK, operationName: "Work", variables } } }];
-};
+  const repos = viewer.repositories.nodes.filter((r: any) => Date.parse(r.pushedAt) >= startMs).map((r: any) => r.id);
+  const pulls = `is:pr author:${viewer.login} updated:${since}..${until}`;
+  return [post("work", WORK, "Work", { me: viewer.id, repos, since, pulls, branches: 20, commits: 50 })];
+}
 
 const empty = (key: string): WidgetState<never> => ({ status: "empty", reason: `ext.github-peek.${key}` });
-/* eslint-disable @typescript-eslint/no-explicit-any -- a fixture: a real extension parses each field */
 function select(results: CapabilityResults, startMs: number, endMs: number): WidgetState<Work> {
-  const res = results["network.fetch"]?.work;
-  const json = (res?.json ?? {}) as { data?: any; errors?: { type?: string }[]; message?: string };
-  if (res?.status === 403) return empty(/rate limit/i.test(json.message ?? "") ? "empty.unread" : "empty.refused");
-  if (res?.status !== 200) return empty("empty.unread");
-  const viewer = json.data?.viewer;
-  if (!viewer?.repositories) return empty(json.errors?.some((e) => e.type === "FORBIDDEN" || e.type === "INSUFFICIENT_SCOPES") ? "empty.refused" : "empty.unread");
+  const start = answer(results, "start");
+  const refused = (json: any) => json?.errors?.some((e: any) => e.type === "FORBIDDEN" || e.type === "INSUFFICIENT_SCOPES");
+  if (start?.status === 403) return empty(/rate limit/i.test(start.json?.message ?? "") ? "empty.unread" : "empty.refused");
+  if (start?.status !== 200) return empty("empty.unread");
+  const viewer = start.json?.data?.viewer;
+  if (!viewer?.repositories) return empty(refused(start.json) ? "empty.refused" : "empty.unread");
+  // The second round can be missing (skipped, failed, over the budget) while the first is there.
+  const work = answer(results, "work")?.json;
+  if (!work?.data) return empty(refused(work) ? "empty.refused" : "empty.unread");
 
   const repos = new Map<string, Repo>();
   const repoOf = (r: any): Repo => {
@@ -61,23 +67,23 @@ function select(results: CapabilityResults, startMs: number, endMs: number): Wid
   };
   const seen = new Set<string>();
   let atLeast = viewer.repositories.pageInfo.hasNextPage && Date.parse(viewer.repositories.nodes.at(-1)?.pushedAt) >= startMs;
-  for (const r of viewer.repositories.nodes) {
-    // Branches come newest first only by commit date, so a second page may always hold more.
-    if (Date.parse(r.pushedAt) >= startMs && r.refs.pageInfo.hasNextPage) atLeast = true;
+  for (const r of work.data.repos ?? []) {
+    if (!r?.refs) continue; // a refused repository is null, and named in `errors`
+    if (r.refs.pageInfo.hasNextPage) atLeast = true;
     for (const { target: { history } } of r.refs.nodes) {
       if (history.pageInfo.hasNextPage) atLeast = true;
       for (const c of history.nodes) {
         const at = Date.parse(c.authoredDate);
-        if (c.author?.user?.login !== viewer.login || at < startMs || at >= endMs || seen.has(c.oid)) continue;
+        if (at < startMs || at >= endMs || seen.has(c.oid)) continue;
         seen.add(c.oid);
         repoOf(r).commits++;
       }
     }
   }
-  for (const p of json.data.pulls?.nodes ?? []) {
+  for (const p of work.data.pulls?.nodes ?? []) {
     repoOf(p.repository).pulls.push({ number: p.number, title: p.title, url: checkLinkUrl(p.url, [{ host: "github.com", pathPrefix: "/" }]) });
   }
-  const partial = json.errors !== undefined;
+  const partial = work.errors !== undefined;
   if (repos.size === 0 && !atLeast) return empty(partial ? "empty.unread" : "empty.none");
   return { status: "ready", data: { repos: [...repos.values()], commits: seen.size, atLeast, partial } };
 }
@@ -122,6 +128,6 @@ function WorkSheet({ state, ui, t, preferences }: ExtensionDetailProps<Work>) {
 
 export default defineExtension({
   manifest: manifest as unknown as ExtensionManifest,
-  widgets: [{ key: "work", request: (c) => request(c.startMs, c.endMs), select: (r, c) => select(r, c.startMs, c.endMs), fixtures, Component: WorkWidget }],
-  detailSheet: { key: "work", request: (_p, c) => request(c.windowStartMs, c.windowEndMs), select: (r, c) => select(r, c.windowStartMs, c.windowEndMs), fixtures, Component: WorkSheet },
+  widgets: [{ key: "work", request, followUp: (r, c) => followUp(r, c.startMs, c.endMs), select: (r, c) => select(r, c.startMs, c.endMs), fixtures, Component: WorkWidget }],
+  detailSheet: { key: "work", request, followUp: (r, c) => followUp(r, c.windowStartMs, c.windowEndMs), select: (r, c) => select(r, c.windowStartMs, c.windowEndMs), fixtures, Component: WorkSheet },
 });

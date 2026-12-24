@@ -112,12 +112,10 @@ describe("activities widget", () => {
     expect(h.provider.connection).toBe("connected");
   });
 
-  it("asks to reconnect after a second 401 or a refused refresh, and never retries again", async () => {
+  it("asks to reconnect after a refused refresh; a 401 after one that worked is no data, still connected", async () => {
     const twice = host(() => ({ status: 401, json: {} }));
-    expect(reasonOf(await widget(twice))).toBe("unavailable.reconnect");
-    expect([twice.provider.requests.length, twice.provider.refreshes, twice.provider.connection]).toEqual([2, 1, "reconnect"]);
-    expect(reasonOf(await widget(twice))).toBe("unavailable.reconnect");
-    expect(twice.provider.requests).toHaveLength(2);
+    expect(reasonOf(await widget(twice))).toBe("no-data");
+    expect([twice.provider.requests.length, twice.provider.refreshes, twice.provider.connection]).toEqual([2, 1, "connected"]);
 
     const refused = host(() => ({ status: 401, json: {} }), { provider: { refresh: "invalid_grant" } });
     expect(reasonOf(await widget(refused))).toBe("unavailable.reconnect");
@@ -268,7 +266,7 @@ describe("activities sheet", () => {
   it("shares the widget's states: not connected, reconnect, 429, offline, disabled", async () => {
     const cases: [FakeHostOptions, (u: URL) => FakeProviderReply, string][] = [
       [{ provider: { connection: "disconnected" } }, () => ok([]), "ext.strava.empty.notConnected"],
-      [{}, () => ({ status: 401, json: {} }), "unavailable.reconnect"],
+      [{ provider: { refresh: "invalid_grant" } }, () => ({ status: 401, json: {} }), "unavailable.reconnect"],
       [{}, () => ({ status: 429, json: {} }), "ext.strava.empty.rateLimited"],
       [{}, () => "timeout", "no-data"],
       [{ disabled: true }, () => ok([]), "unavailable.disabled"],

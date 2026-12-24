@@ -120,8 +120,7 @@ const isRateLimited = (errors: unknown): boolean =>
  * array means nothing to show, even beside partial `data`: a list with a
  * failed field could be missing issues, so it is not drawn. A 200 with
  * `data.viewer.assignedIssues.nodes` is the issues. A 401 never reaches
- * here: the engine refreshes once, retries once, then answers
- * `unavailable.reconnect` without calling `select`.
+ * here: the engine refreshes once and retries once.
  */
 export function readAnswer(res: FetchResponse | undefined): Answer {
   if (!res) return { kind: "noData" };

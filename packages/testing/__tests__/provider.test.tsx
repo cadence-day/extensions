@@ -160,10 +160,19 @@ describe("connection states (PRD §11.2 steps 8 to 10)", () => {
     expect(h.provider.requests).toHaveLength(1);
   });
 
-  it("a second 401 after a refresh: unavailable.reconnect", async () => {
-    const h = host({ provider: { respond: () => ({ status: 401, json: {} }) } });
-    expect(await emptyReason(h)).toBe("unavailable.reconnect");
-    expect([h.provider.refreshes, h.provider.requests.length, h.provider.connection]).toEqual([1, 2, "reconnect"]);
+  it("a 401 after a refresh that worked is a refused permission: no-data, the token is kept and not refreshed again", async () => {
+    let refuse = true;
+    const h = host({ provider: { respond: () => (refuse ? { status: 401, json: {} } : ok()) } });
+    expect(await emptyReason(h)).toBe("no-data");
+    expect([h.provider.refreshes, h.provider.requests.length, h.provider.connection]).toEqual([1, 2, "connected"]);
+    expect(await emptyReason(h)).toBe("no-data");
+    expect([h.provider.refreshes, h.provider.requests.length]).toEqual([1, 3]);
+    refuse = false; // the permission was given: the same sign-in works
+    expect(await emptyReason(h)).toBe("sdk-Card");
+    h.provider.connect();
+    refuse = true;
+    await emptyReason(h);
+    expect(h.provider.refreshes).toBe(2);
   });
 
   it("reconnecting and disconnecting change what the next query answers", async () => {

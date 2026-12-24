@@ -6,7 +6,7 @@
  * and asks.
  */
 import { deepFreeze, jsonCopy } from "./json.js";
-import type { FetchHostGrant, FetchMethod, FetchResponse, FetchScope } from "./types.js";
+import type { CapabilityQuery, FetchHostGrant, FetchMethod, FetchResponse, FetchScope } from "./types.js";
 
 /** Catalogue limits for `network.fetch` (PRD §11.1, §11.2). */
 export const FETCH_LIMITS = Object.freeze({
@@ -217,7 +217,7 @@ function utf8Length(s: string): number {
 /**
  * What the extension gets from the provider's final answer, or null
  * (`no-data`): only a status of 200..299 or 400..499 (except 401, which the
- * engine turns into a refresh, then `unavailable.reconnect`, and 407), with a
+ * engine answers with one refresh and one retry, and 407), with a
  * body of at most `maxResponseKb` KB that parses as JSON. The engine calls it
  * after it refused any redirect (`redirect: "manual"`), so a 3xx never
  * reaches here as a success. The result is deep-frozen: `{ status, json }`
@@ -235,4 +235,28 @@ export function acceptFetchResponse(status: number, bodyText: string | null, max
     return null;
   }
   return Object.freeze({ status, json: deepFreeze(json) });
+}
+
+/**
+ * The queries a `followUp` may run (SDK 1.6.0), or null: the engine then
+ * skips the whole follow-up and `select` runs with the first round's results.
+ * All or nothing: `next` must be an array in which every entry is a
+ * `network.fetch` query with a valid `key` that neither `first` (the first
+ * round's queries) nor another entry uses, and `params` that
+ * `checkFetchRequest` accepts for the granted scope. An empty array is a
+ * valid "nothing more to ask".
+ */
+export function checkFollowUp(
+  scope: Pick<FetchScope, "hosts"> | null | undefined, first: readonly CapabilityQuery[], next: unknown,
+): readonly CapabilityQuery[] | null {
+  if (!Array.isArray(next)) return null;
+  const used = new Set<unknown>(first.filter((q) => q.capability === "network.fetch").map((q) => q.key));
+  for (const q of next as unknown[]) {
+    if (typeof q !== "object" || q === null) return null;
+    const { capability, key, params } = q as Record<string, unknown>;
+    if (capability !== "network.fetch" || !isFetchKey(key) || used.has(key)) return null;
+    if (!scope || !checkFetchRequest(scope, params)) return null;
+    used.add(key);
+  }
+  return next as CapabilityQuery[];
 }
