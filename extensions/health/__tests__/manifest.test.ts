@@ -34,6 +34,7 @@ describe("health manifest and package", () => {
     expect(cap!.scope.metrics).toEqual(CATALOGUE);
     expect([...METRICS]).toEqual(CATALOGUE);
     expect(cap!.reason.length).toBeLessThanOrEqual(120);
+    expect(cap!.reason).toContain("for the hour you open and nearby hours");
     expect(manifest.flag).toBe("healthKit");
     expect(manifest.platforms).toEqual(["ios"]);
     expect(manifest.engine.sdk).toBe("^1.3.0");
