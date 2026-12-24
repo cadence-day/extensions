@@ -50,7 +50,7 @@ const link = (id: string) => ({ action: "openLink", params: { url: `https://open
 const seven = [0, 1, 1, 2, 3, 2, 3].map((s, i) => sampleItem(s, START + i * 5 * MIN)).reverse();
 
 describe("the request", () => {
-  it("is one GET for the last 50 plays, with no cursor, made by the engine with the token", async () => {
+  it("is one GET for the latest 50 plays, with no cursor, made by the engine with the token", async () => {
     const h = itemsHost(seven);
     await widget(h);
     expect(h.provider.requests).toHaveLength(1);
@@ -103,33 +103,30 @@ describe("tracks widget", () => {
   });
 });
 
-describe("the last 50 tracks", () => {
-  it("says so, never “no music”, when the fragment is older than all of 50", async () => {
-    const tree = await widget(itemsHost(run(50, END + MIN)));
-    expect(reasonOf(tree)).toBe(TOO_OLD);
+describe("how far back the history reaches", () => {
+  it("never says “no music” for a fragment older than everything returned, however much that is", async () => {
+    for (const n of [1, 42, 50]) expect(reasonOf(await widget(itemsHost(run(n, END + MIN))))).toBe(TOO_OLD);
   });
 
-  it("says nothing matched when fewer than 50 came back: nothing older is hidden", async () => {
-    expect(reasonOf(await widget(itemsHost(run(49, END + MIN))))).toBe(NONE);
+  it("says nothing matched for an empty list", async () => {
     expect(reasonOf(await widget(itemsHost([])))).toBe(NONE);
   });
 
-  it("says nothing matched when 50 reach back before the fragment", async () => {
-    expect(reasonOf(await widget(itemsHost([...run(49, END + MIN), sampleItem(0, START - H)])))).toBe(NONE);
+  it("says nothing matched when the oldest play is at or before the fragment's start", async () => {
+    // At the start itself only a later play can be outside the fragment.
+    expect(reasonOf(await widget(itemsHost([sampleItem(1, END + MIN), sampleItem(0, START - MIN)])))).toBe(NONE);
+    expect(texts(await widget(itemsHost(run(3, START)))).join()).not.toContain("may be missing");
+    expect(texts(await widget(itemsHost([...run(3, START + MIN), sampleItem(0, START - MIN)]))).join()).not.toContain("may be missing");
   });
 
-  it("says when the fragment is only partly covered, on both surfaces", async () => {
-    const partly = run(50, END - 10 * MIN);
-    for (const tree of [await widget(itemsHost(partly)), (await sheet(itemsHost(partly))).tree]) {
-      expect(texts(tree).join()).toContain("earlier music in this fragment may be missing");
+  it("says when the fragment is only partly covered, on both surfaces, short list or full", async () => {
+    for (const n of [1, 42, 50]) {
+      // The oldest play is ten minutes before the end, so the fragment starts before it.
+      const items = run(n, END - 10 * MIN);
+      for (const tree of [await widget(itemsHost(items)), (await sheet(itemsHost(items))).tree]) {
+        expect(texts(tree).join()).toContain("Spotify only shares your latest tracks, so earlier music in this fragment may be missing");
+      }
     }
-    for (const items of [run(49, END - 10 * MIN), [...run(49, START + MIN), sampleItem(0, START - MIN)], run(50, START)]) {
-      expect(texts(await widget(itemsHost(items))).join()).not.toContain("may be missing");
-    }
-  });
-
-  it("counts raw items, so an unreadable one among 50 does not hide the limit", async () => {
-    expect(reasonOf(await widget(itemsHost([...run(49, END + MIN), { track: null }])))).toBe(TOO_OLD);
   });
 });
 
@@ -156,7 +153,7 @@ describe("states, the same on both surfaces", () => {
   const cases: [string, FakeHostOptions, () => FakeProviderReply, string][] = [
     ["not connected or no Client ID", { provider: { connection: "disconnected" } }, () => played([]), "ext.spotify.empty.setUp"],
     ["nothing played", {}, () => played([]), NONE],
-    ["older than 50", {}, () => played(run(50, END + MIN)), TOO_OLD],
+    ["older than the history", {}, () => played(run(50, END + MIN)), TOO_OLD],
     ["offline", {}, () => "network-error", "ext.spotify.empty.unread"],
     ["timeout", {}, () => "timeout", "ext.spotify.empty.unread"],
     ["server error", {}, () => ({ status: 500, text: "oops" }), "ext.spotify.empty.unread"],

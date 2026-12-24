@@ -52,9 +52,9 @@ extension adds no logo and no album art.
 | State | What it says |
 | --- | --- |
 | Not connected, or no Client ID yet | Connect Spotify in Settings, Extensions, with the Client ID of your own Spotify app |
-| Nothing played in the fragment | No music in this fragment |
-| Fragment older than the last 50 tracks | Spotify only shares your last 50 tracks |
-| Fragment partly older than them | The tracks, and a line saying earlier music may be missing |
+| Nothing played: the oldest play returned is at or before the fragment's start, or Spotify returned none | No music in this fragment |
+| Fragment starts before the oldest play returned, and nothing matched | Spotify only shares your latest tracks |
+| Fragment starts before the oldest play returned, and some matched | The tracks, then "Spotify only shares your latest tracks, so earlier music in this fragment may be missing" |
 | Offline, timeout or an unreadable answer | Can't reach Spotify right now |
 | Rate limited (429) | Spotify is busy right now. Try again in a few minutes |
 | Permission refused (403) | Spotify did not allow this. Check your app in the Spotify developer dashboard |
@@ -69,14 +69,16 @@ A 403 whose body is not JSON never reaches the extension, so it reads as
 None of this is confirmed against Spotify's reference; it comes from search
 results and community reports.
 
-- **Only the last 50 tracks exist.** One request asks for `limit=50`, the
+- **Only the latest tracks can be read.** One request asks for `limit=50`, the
   most allowed, with no `before` or `after` cursor. Those cursors are taken to
-  filter the same 50 plays, not to reach older ones, so the extension never
+  filter the same recent plays, not to reach older ones, so the extension never
   pages.
-- **Fewer than 50 returned means nothing older is hidden.** So "No music in
-  this fragment" is said only when fewer than 50 came back, or when the oldest
-  of them is at or before the fragment's start. If Spotify returns a short list
-  while holding older plays, an older fragment would wrongly read as empty.
+- **A short list proves nothing about older plays.** Fewer than 50 can come
+  back for a limit of 50 (reported: 42). So anything before the oldest play
+  returned counts as unknown, however many came back. The cost: a fragment
+  that really is older than a user's whole history says "Spotify only shares
+  your latest tracks" rather than "No music".
+- **An empty list means nothing was played.**
 - **`played_at` is the start of the play.** Sources disagree on whether it is
   the start or the end. A play belongs to the fragment holding that instant
   (at or after its start, before its end). If it is in fact the end, times are
@@ -108,7 +110,7 @@ locales/en.json    English strings, the same table as manifest.locales.en (read 
 src/index.ts       defineExtension: manifest, widget, detail sheet
 src/widget.tsx     the tracks widget
 src/detail.tsx     the sheet
-src/tracks.ts      pure logic: the request, parsing, the fragment filter, repeats, the 50-track limit
+src/tracks.ts      pure logic: the request, parsing, the fragment filter, repeats, how far back the history reaches
 src/i18n.ts        reasons and labels
 src/fixtures.ts    synthetic sample data
 __tests__/         tests on the fake host and fake provider account (@cadence-day/extensions-testing)
