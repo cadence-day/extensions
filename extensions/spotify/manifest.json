@@ -4,7 +4,7 @@
   "name": "Spotify",
   "summary": "The music you played in the fragments you log",
   "icon": "music",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "author": {
     "name": "Bruno Adam",
     "email": "bruno@cadence.day",

@@ -1,5 +1,20 @@
 # @cadence-day/extensions-testing
 
+## 0.3.0
+
+### Minor Changes
+
+- 2229d40: `followUp`, also in SDK contract 1.6.0: an optional function on a widget (`followUp(results, ctx)`) or a detail sheet (`followUp(results, ctx, params)`) that returns a second and last round of `network.fetch` queries built from the first round's answers. The engine calls it at most once, checks the whole list with the new `checkFollowUp`, and then runs `select` once with both rounds. A throw or one bad query skips the follow-up; `select` still runs. The fake host plays it. It also follows the engine's new rule for a 401: after a refresh that worked it is a refused permission (`no-data`, still signed in), and only a refused refresh is `unavailable.reconnect`.
+- b1c1c6e: SDK contract 1.6.0, additive over 1.5.0 (`contractVersion` stays 1). `OAUTH_PROVIDERS` lists GitHub (flow `broker`, no scopes, one `query-only` `POST` to `api.github.com/graphql`) and Spotify (flow `direct`, scope `user-read-recently-played`, `GET` `api.spotify.com/v1/me/player/recently-played`, the user's own client id). New optional registry fields: `clientId: "user"` and `clientSecret: "user"` (each user registers their own app at the provider and enters these on the phone; the engine keeps them in the Keychain and the extension never sees them) and `pkce: "none"` (the provider has no PKCE, and the manifest says so). `packages/check` and `manifest.schema.json`: `scopes: []` only for a provider whose registry entry has none; `pkce` must match the registry (`oauth-pkce-mismatch`); the user's client id and secret must be a declared Keychain data item (`oauth-client-undeclared`); these providers need `engine.sdk` `^1.6.0`; dropping PKCE is a widening. The testing package adds `githubReplies` and `spotifyReplies`: synthetic answers for the fake provider, permission refusals and rate limits included.
+- e3ea59e: **Breaking: how you sign in to Strava.** Each user now signs in with their own Strava app and enters its Client ID and Client Secret on the phone; Cadence's broker is no longer used, and an account connected with 0.1.0 has to be set up again. `OAUTH_PROVIDERS.strava` is flow `direct` with `clientId: "user"`, `clientSecret: "user"` and `pkce: "none"` (Strava has no PKCE), so a manifest for `strava` that says `broker` or `S256` is refused. `@cadence-day/ext-strava` declares both in the Keychain, needs SDK `^1.6.0`, and its README has the setup guide. What it reads from Strava has not changed.
+
+### Patch Changes
+
+- Updated dependencies [2229d40]
+- Updated dependencies [b1c1c6e]
+- Updated dependencies [e3ea59e]
+  - @cadence-day/extensions-sdk@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -4,7 +4,7 @@
   "name": "GitHub",
   "summary": "Your commits and pull requests in the fragments you log",
   "icon": "git-pull-request",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "author": {
     "name": "Bruno Adam",
     "email": "bruno@cadence.day",
