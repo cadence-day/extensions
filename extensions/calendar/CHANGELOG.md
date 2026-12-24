@@ -1,5 +1,14 @@
 # @cadence-day/ext-calendar
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [2229d40]
+- Updated dependencies [b1c1c6e]
+- Updated dependencies [e3ea59e]
+  - @cadence-day/extensions-sdk@0.3.0
+
 ## 0.1.1
 
 ### Patch Changes
