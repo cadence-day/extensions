@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { act, create } from "react-test-renderer";
 import type { ReactElement } from "react";
-import type { CapabilityQuery } from "@cadence-day/extensions-sdk";
 import github from "../fixtures/github-peek/src/index";
 import spotify from "../fixtures/spotify-peek/src/index";
-import { FAKE_ACCESS_TOKEN, createFakeHost, githubReplies, spotifyReplies, type FakeHostOptions, type FakeProviderReply, type FakeProviderRequest } from "../src/index";
+import { FAKE_ACCESS_TOKEN, createFakeHost, githubReplies, spotifyReplies, type FakeHostOptions, type FakeProviderReply } from "../src/index";
 
 const H = 3_600_000;
 const START = Date.UTC(2026, 2, 10, 9);
@@ -16,79 +15,86 @@ const text = async (el: ReactElement | null) => {
   return JSON.stringify(r.toJSON());
 };
 
-const pull = (number: number, owner: string, isPrivate = false) => ({
-  number, title: `Change ${number}`, url: `https://github.com/${owner}/repo-${number}/pull/${number}`,
-  repository: { name: `repo-${number}`, isPrivate, owner: { login: owner } },
+const MIN = 60_000;
+/** A commit by `login`, authored `min` minutes into the fragment. */
+const commit = (oid: string, min = 5, login = "octo") => ({ oid, authoredDate: new Date(START + min * MIN).toISOString(), author: { user: login ? { login } : null } });
+const page = (nodes: unknown[], hasNextPage = false) => ({ pageInfo: { hasNextPage }, nodes });
+type Commit = ReturnType<typeof commit>;
+const repo = (owner: string, name: string, branches: Commit[][], o: { isPrivate?: boolean; more?: boolean } = {}) => ({
+  owner: { login: owner }, name, isPrivate: o.isPrivate ?? false, pushedAt: new Date(START + H).toISOString(),
+  refs: page(branches.map((b) => ({ target: { history: page(b, o.more) } }))),
 });
-const pulls = (...nodes: unknown[]) => githubReplies.graphql({ search: { nodes } });
-const commits = (n: number, o?: Parameters<typeof githubReplies.commits>[1]) => githubReplies.commits(Array.from({ length: n }, (_, i) => ({ sha: `${i}` })), o);
-const gh = (graphql: FakeProviderReply, search: FakeProviderReply, o: FakeHostOptions = {}) =>
-  createFakeHost(github, { now: NOW, ...o, provider: { respond: (r: Readonly<FakeProviderRequest>) => (r.path === "/graphql" ? graphql : search) } });
+const pull = (number: number, owner: string, name: string, isPrivate = false) => ({
+  number, title: `Change ${number}`, url: `https://github.com/${owner}/${name}/pull/${number}`, repository: { owner: { login: owner }, name, isPrivate },
+});
+const data = (repos: unknown[], pulls: unknown[] = []) => ({ viewer: { login: "octo", repositories: page(repos) }, pulls: { nodes: pulls } });
+const work = (repos: unknown[], pulls: unknown[] = []) => githubReplies.graphql(data(repos, pulls));
+const gh = (reply: FakeProviderReply, o: FakeHostOptions = {}) => createFakeHost(github, { now: NOW, ...o, provider: { respond: () => reply } });
 
 describe("github on the fake host", () => {
-  it("sends one GraphQL query and one commit search for the fragment", () => {
-    const h = gh(pulls(pull(1, "acme")), commits(2));
+  it("one GraphQL query with variables covers repositories, branches, commits and pull requests, and no file", () => {
+    const h = gh(work([repo("acme", "app", [[commit("a")]])]));
     expect(h.openDetail({ context: ctx }).state.status).toBe("ready");
-    expect(h.provider.requests.map((r) => [r.method, r.url.split("?")[0]])).toEqual([
-      ["POST", "https://api.github.com/graphql"], ["GET", "https://api.github.com/search/commits"],
-    ]);
-    expect(decodeURIComponent(h.provider.requests[1]!.url)).toContain("?q=author:@me author-date:2026-03-10T09:00:00.000Z..2026-03-10T10:00:00.000Z&per_page=40");
+    expect(h.provider.requests.map((r) => [r.method, r.url])).toEqual([["POST", "https://api.github.com/graphql"]]);
+    const body = JSON.parse(h.provider.requests[0]!.body!) as { query: string; variables: object };
+    expect(body.variables).toMatchObject({ since: "2026-03-10T09:00:00.000Z", pulls: "is:pr author:@me updated:2026-03-10T09:00:00.000Z..2026-03-10T10:00:00.000Z" });
+    expect(body.query).not.toMatch(/\b(blob|tree|file|files|object|diff|patch|entries|text)\b/i);
   });
 
-  it("a page that was not the last, or a search that timed out, says At least", async () => {
-    for (const o of [{ total: 97 }, { incomplete: true }]) {
-      expect(await text(gh(pulls(), commits(40, o)).renderWidget("work", { ctx }))).toContain("At least 40 commits");
-    }
-    expect(await text(gh(pulls(), commits(3)).renderWidget("work", { ctx }))).toContain('"3 commits"');
+  it("counts the viewer's commits of the fragment by author date, once across branches, by repository", () => {
+    const main = [commit("a"), commit("b", 59), commit("late", 60), commit("early", -1), commit("theirs", 5, "hubot"), commit("unlinked", 5, "")];
+    const h = gh(work([repo("acme", "app", [main, [commit("a"), commit("c")]]), repo("octo", "dots", [[commit("d")]]), repo("acme", "quiet", [[commit("x", 5, "hubot")]])]));
+    expect(h.openDetail({ context: ctx }).state).toMatchObject({ status: "ready", data: { commits: 4, atLeast: false, repos: [{ owner: "acme", name: "app", commits: 3 }, { owner: "octo", name: "dots", commits: 1 }] } });
   });
 
-  it("a sheet with a section per owner; each pull request opens on github.com", async () => {
-    const h = gh(pulls(pull(1, "acme"), pull(2, "octo"), pull(3, "acme")), commits(1));
+  it("a page that was not the last says At least, even when none of it was the viewer's", async () => {
+    expect(await text(gh(work([repo("acme", "app", [[commit("a")]], { more: true })])).renderWidget("work", { ctx }))).toContain("At least 1 commits");
+    expect(await text(gh(work([repo("acme", "app", [[commit("a", 5, "hubot")]], { more: true })])).renderWidget("work", { ctx }))).toContain("At least 0 commits");
+  });
+
+  it("a sheet with a section per organization; each pull request opens on github.com", async () => {
+    const h = gh(work([repo("acme", "app", [[commit("a")]]), repo("octo", "dots", [[commit("b")]])], [pull(1, "acme", "app"), pull(2, "acme", "api")]));
     const sheet = h.pressWidget("work", ctx, { action: "openDetail" }).detail!;
     const shown = await text(sheet.element());
     expect(shown.match(/"sdk-Section","props":\{"title":"\w+"/g)).toEqual(['"sdk-Section","props":{"title":"acme"', '"sdk-Section","props":{"title":"octo"']);
-    sheet.press({ action: "openLink", params: { url: pull(1, "acme").url } });
-    expect(h.linkOpens).toEqual([{ surface: "detail", url: "https://github.com/acme/repo-1/pull/1" }]);
+    sheet.press({ action: "openLink", params: { url: "https://github.com/acme/app/pull/1" } });
+    expect(h.linkOpens).toEqual([{ surface: "detail", url: "https://github.com/acme/app/pull/1" }]);
   });
 
   it("the Hide private names switch: no private name is rendered, and public ones stay", async () => {
-    const h = gh(pulls(pull(1, "acme"), pull(2, "secretco", true)), commits(1));
+    const h = gh(work([repo("acme", "app", [[commit("a")]]), repo("secretco", "vault", [[commit("b")]], { isPrivate: true })], [pull(1, "acme", "app"), pull(2, "secretco", "vault", true)]));
+    // A link's target is not on screen.
     const visible = () => text(h.openDetail({ context: ctx }).element()).then((s) => s.replace(/"url":"[^"]*"/g, ""));
-    expect(await visible()).toContain("secretco");
+    expect(await visible()).toMatch(/secretco.*vault.*Change 2/);
     h.setPreference("hidePrivateNames", true);
     const hidden = await visible();
-    expect(hidden).not.toMatch(/secretco|repo-2|Change 2/);
-    expect(hidden).toContain("Private repository");
-    expect(hidden).toContain("Change 1");
+    expect(hidden).not.toMatch(/secretco|vault|Change 2/);
+    expect(hidden).toMatch(/Change 1.*Private repository.*Private pull request/);
   });
 });
 
 describe("a permission refusal is an answer, not a lost sign-in", () => {
-  const state = (graphql: FakeProviderReply, search: FakeProviderReply) => {
-    const h = gh(graphql, search);
+  const state = (reply: FakeProviderReply) => {
+    const h = gh(reply);
     const s = h.openDetail({ context: ctx }).state;
     expect([h.provider.connection, h.provider.refreshes]).toEqual(["connected", 0]);
     return s;
   };
   it("a GraphQL 200 with FORBIDDEN or INSUFFICIENT_SCOPES, and a 403: the extension names it itself", () => {
-    for (const type of ["FORBIDDEN", "INSUFFICIENT_SCOPES"] as const) {
-      expect(state(githubReplies.graphqlRefused(type), githubReplies.forbidden())).toEqual({ status: "empty", reason: "ext.github-peek.empty.refused" });
+    for (const reply of [githubReplies.graphqlRefused("FORBIDDEN"), githubReplies.graphqlRefused("INSUFFICIENT_SCOPES"), githubReplies.forbidden()]) {
+      expect(state(reply)).toEqual({ status: "empty", reason: "ext.github-peek.empty.refused" });
     }
   });
-  it("one request refused: the other is still shown, marked partial", () => {
-    expect(state(githubReplies.graphqlRefused(), commits(2))).toMatchObject({ status: "ready", data: { commits: 2, partial: true } });
-    expect(state(githubReplies.graphqlRefused(), commits(0))).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
+  it("one field refused: the rest of the answer is still shown, marked partial; an empty rest is never None", () => {
+    const refused = (repos: unknown[]) => githubReplies.graphqlRefused("FORBIDDEN", { data: { ...data(repos), pulls: null }, path: ["pulls"] });
+    expect(state(refused([repo("acme", "app", [[commit("a")]])]))).toMatchObject({ status: "ready", data: { commits: 1, partial: true } });
+    expect(state(refused([]))).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
   });
-  it("a FORBIDDEN answer can keep the data beside the error", () => {
-    const h = gh(githubReplies.graphqlRefused("FORBIDDEN", { data: { viewer: { login: "octo" }, organization: null }, path: ["organization"] }), commits(0));
-    const q: CapabilityQuery = { capability: "network.fetch", key: "a", params: { host: "api.github.com", path: "/graphql", method: "POST", body: { query: "{ viewer { login } }" } } };
-    expect(h.resolve([q])["network.fetch"]!.a).toMatchObject({ status: 200, json: { data: { viewer: { login: "octo" } }, errors: [{ type: "FORBIDDEN", path: ["organization"] }] } });
-  });
-  it("rate limits, a network error and nothing done are three different things from a refusal", async () => {
-    expect(state(githubReplies.graphqlRateLimited(), githubReplies.rateLimited())).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
-    expect(state("network-error", "timeout")).toEqual({ status: "empty", reason: "no-data" });
-    expect(await text(gh("network-error", "timeout").renderWidget("work", { ctx }))).toContain("ext.github-peek.empty.unread");
-    expect(state(pulls(), commits(0))).toEqual({ status: "empty", reason: "ext.github-peek.empty.none" });
+  it("rate limits, a network error and nothing done are not a refusal", async () => {
+    for (const reply of [githubReplies.graphqlRateLimited(), githubReplies.rateLimited()]) expect(state(reply)).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
+    expect(state("network-error")).toEqual({ status: "empty", reason: "no-data" });
+    expect(await text(gh("timeout").renderWidget("work", { ctx }))).toContain("ext.github-peek.empty.unread");
+    expect(state(work([]))).toEqual({ status: "empty", reason: "ext.github-peek.empty.none" });
   });
 });
 

@@ -206,24 +206,19 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
     expect(checkFetchRequest(scope, { ...at, method: "GET" })).toBeNull();
   });
 
-  it("lists GitHub as a broker provider with no scopes, a query-only /graphql and a GET on /search/commits, and nothing beside them", () => {
+  it("lists GitHub as a broker provider with no scopes and one query-only GraphQL POST, and nothing beside it", () => {
     expect(OAUTH_PROVIDERS.github).toEqual({
       flow: "broker",
       scopes: [],
-      hosts: [
-        { host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" },
-        { host: "api.github.com", pathPrefix: "/search/commits", methods: ["GET"] },
-      ],
+      hosts: [{ host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }],
     });
     const scope = { hosts: [...OAUTH_PROVIDERS.github!.hosts], maxResponseKb: 512, perHour: 120 };
     const url = (path: string, method: "GET" | "POST", query = "{ viewer { login } }") =>
       checkFetchRequest(scope, { host: "api.github.com", path, method, ...(method === "POST" ? { body: { query } } : {}) })?.url ?? null;
     expect(url("/graphql", "POST")).toBe("https://api.github.com/graphql");
-    expect(url("/search/commits", "GET")).toBe("https://api.github.com/search/commits");
     expect(url("/graphql", "POST", 'mutation { closePullRequest(input: { pullRequestId: "x" }) { clientMutationId } }')).toBeNull();
     expect(url("/graphql", "GET")).toBeNull();
-    expect(url("/search/commits", "POST")).toBeNull();
-    for (const sibling of ["/search/code", "/search/commitsx", "/search", "/user", "/user/repos", "/repos/acme/app/contents/README.md", "/graphqlx"]) {
+    for (const sibling of ["/search/commits", "/search/code", "/user", "/user/repos", "/repos/acme/app/contents/README.md", "/graphqlx"]) {
       expect([sibling, url(sibling, "GET"), url(sibling, "POST")]).toEqual([sibling, null, null]);
     }
   });
@@ -242,10 +237,14 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
     expect(checkFetchRequest(scope, { host: "api.spotify.com", path: "/v1/me/player/recently-played", method: "POST", body: {} })).toBeNull();
   });
 
-  it("a client id the user brings goes only with the direct flow: the broker holds Cadence's credentials", () => {
-    const users = Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientId !== undefined);
-    expect(users).toEqual(["spotify"]);
-    for (const id of users) expect([OAUTH_PROVIDERS[id]!.clientId, OAUTH_PROVIDERS[id]!.flow]).toEqual(["user", "direct"]);
+  it("the user's own client goes with the direct flow and the broker with Cadence's; a secret never comes without an id", () => {
+    for (const [id, e] of Object.entries(OAUTH_PROVIDERS)) {
+      expect([id, e.flow]).toEqual([id, e.clientId === "user" ? "direct" : "broker"]);
+      if (e.clientSecret) expect([id, e.clientId]).toEqual([id, "user"]);
+      // Without PKCE only a client secret ties a code to the app that asked for it.
+      if (e.pkce === "none") expect([id, e.flow === "broker" || e.clientSecret === "user"]).toEqual([id, true]);
+    }
+    expect(Object.keys(OAUTH_PROVIDERS).filter((id) => OAUTH_PROVIDERS[id]!.clientId)).toEqual(["spotify"]);
   });
 
   it("holds only hosts and prefixes an extension could legally declare", () => {

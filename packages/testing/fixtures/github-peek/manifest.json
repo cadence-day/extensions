@@ -2,7 +2,7 @@
   "contractVersion": 1,
   "id": "github-peek",
   "name": "GitHub peek",
-  "summary": "Pull requests and commits of a fragment",
+  "summary": "Commits and pull requests of a fragment, by repository and organization",
   "icon": "git-pull-request",
   "version": "1.0.0",
   "author": {
@@ -11,7 +11,7 @@
   },
   "reference": "https://docs.github.com/en/graphql",
   "engine": {
-    "sdk": "^1.5.0"
+    "sdk": "^1.6.0"
   },
   "platforms": [
     "ios"
@@ -25,7 +25,7 @@
         "pkce": "S256",
         "flow": "broker"
       },
-      "reason": "Reads your pull requests and commits. It can't change anything on GitHub."
+      "reason": "Reads your commits and pull requests. It can't change anything on GitHub."
     },
     {
       "id": "network.fetch",
@@ -38,19 +38,12 @@
               "POST"
             ],
             "graphql": "query-only"
-          },
-          {
-            "host": "api.github.com",
-            "pathPrefix": "/search/commits",
-            "methods": [
-              "GET"
-            ]
           }
         ],
         "maxResponseKb": 512,
         "perHour": 120
       },
-      "reason": "Asks GitHub for your pull requests and commits in this fragment."
+      "reason": "Asks GitHub for your commits and pull requests, with their repository and organization."
     },
     {
       "id": "links.open",
@@ -115,13 +108,15 @@
       },
       {
         "key": "github.work",
-        "plain": "Your pull requests and commits, read live, never stored",
+        "plain": "Your commits and pull requests, read live, never stored",
         "fields": [
-          "number",
-          "title",
-          "url",
+          "commit id",
+          "author date",
           "repository",
-          "author date"
+          "organization",
+          "pull request number",
+          "title",
+          "url"
         ],
         "store": "device-memory",
         "encrypted": "none",

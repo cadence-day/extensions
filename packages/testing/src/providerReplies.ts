@@ -24,12 +24,9 @@ export const githubReplies = Object.freeze({
       : reply(200, { errors: [{ type, message: "Your token has not been granted the required scopes to execute this query." }] }),
   /** `POST /graphql`, out of points: a 200 with a `RATE_LIMITED` error. */
   graphqlRateLimited: (): FakeProviderReply => reply(200, { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded for user ID 1." }] }),
-  /** `GET /search/commits`. `total` over the items' count means more pages; `incomplete` that GitHub's search timed out. */
-  commits: (items: readonly unknown[], o: { total?: number; incomplete?: boolean } = {}): FakeProviderReply =>
-    reply(200, { total_count: o.total ?? items.length, incomplete_results: o.incomplete ?? false, items }),
-  /** REST, a permission refused: a 403. */
+  /** The whole request refused: a 403. */
   forbidden: (): FakeProviderReply => reply(403, { message: REFUSED, status: "403" }),
-  /** REST, a rate limit: a 403 too. The engine passes no header on, so only `message` tells it from `forbidden`. */
+  /** A secondary rate limit: a 403 too. The engine passes no header on, so only `message` tells it from `forbidden`. */
   rateLimited: (): FakeProviderReply => reply(403, { message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." }),
 });
 

@@ -35,7 +35,7 @@ registered, read through requests the engine makes.
 | Area | Types | Rule (shared by the engine and the fake host) |
 | --- | --- | --- |
 | Capabilities | `CapabilityId` gains `auth.oauth` (`OAuthScope`) and `network.fetch` (`FetchScope`, `FetchHostGrant`) | `packages/check` rules 1 to 6 |
-| Registry | `OAuthProviderEntry`, `OAuthProviderRegistry` | `OAUTH_PROVIDERS` (public part; Strava, Linear, GitHub, Spotify; `clientId: "user"` marks a provider whose client id the user enters on the phone) |
+| Registry | `OAuthProviderEntry`, `OAuthProviderRegistry` | `OAUTH_PROVIDERS` (public part; Strava, Linear, GitHub, Spotify; `clientId` and `clientSecret: "user"` mark what the user enters on the phone, `pkce: "none"` a provider without PKCE) |
 | Queries | `CapabilityQuery.key`, `FetchParams` | `checkFetchRequest`, `isFetchKey`, `FETCH_KEY`, `isGraphqlQueryOnly`, `hostProblem`, `isCleanPath`, `pathWithin` |
 | Results | `CapabilityResults["network.fetch"][key]` is a `FetchResponse` (`{ status, json }`) | `acceptFetchResponse`, `FETCH_LIMITS` |
 | Reasons | `EmptyReason`, with `unavailable.reconnect` and `unavailable.disabled` | |

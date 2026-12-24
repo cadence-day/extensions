@@ -24,6 +24,9 @@ provider is `provider-unknown`.
 | `oauth-scope-not-allowed` | 4: only the registry's read-only scopes |
 | `provider-platform` | 5: `platforms` is exactly `["ios"]` |
 | `network-api` | 6: the `fetch` token ban stays (`scanSources`) |
+| `oauth-pkce-mismatch` | `pkce` is what the registry says: `"S256"`, or `"none"` for a provider without PKCE (1.6.0) |
+| `oauth-client-undeclared` | the client id (and secret) the user enters are in a Keychain data item with the token's values (1.6.0) |
+| `engine-too-old` | a provider without scopes or PKCE, or with the user's own client, needs `engine.sdk` with a floor of 1.6.0 |
 | `scope-invalid` (empty `scopes`) | `[]` only for a provider whose registry entry has no scopes (`github`) |
 | `provider-unknown`, `oauth-flow-mismatch` | the provider is in the registry, with its flow |
 | `host-invalid` | exact lower-case HTTPS host: no scheme, port, path, IP address or wildcard |

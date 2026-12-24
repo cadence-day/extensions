@@ -67,6 +67,8 @@ export const TIER1_PREFS_SDK = "1.3.0";
 export const LOCATION_DAY_SDK = "1.4.0";
 /** The first SDK contract with `author.email`, `reference` and `links.open`. */
 export const AUTHOR_REFERENCE_SDK = "1.5.0";
+/** The SDK that added providers without scopes or PKCE, and the user's own OAuth client. */
+export const PROVIDER_CLIENT_SDK = "1.6.0";
 /**
  * Keys a manifest may never hold, anywhere outside `locales` (SDK 1.5.0): a
  * manifest can't certify itself. Certification is granted by Cadence in the
@@ -199,6 +201,7 @@ function windowsFindings(id: string, scope: Obj, allowDay: boolean, maxDays: num
     : [{ code: "scope-invalid", message: `${id}: detailWindow must be at least as wide as window`, path: at }];
 }
 
+const KEYCHAIN_ITEM = 'store "device-keychain", encrypted "keychain", sync "device-only", backup "excluded", retention until-deleted, deletable true, exportable false, appPrivacy []';
 const SCOPES_SHAPE = "scopes must be a non-empty list of distinct strings";
 
 function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
@@ -246,7 +249,7 @@ function scopeFindings(id: string, scope: unknown, at: string): Finding[] {
         ...(str(scope.provider) ? [] : bad("provider must be a registry provider id")),
         // An empty list is a shape `providerFindings` judges: legal only when the registry entry has no scope.
         ...(arr(scope.scopes) && scope.scopes.every(str) && new Set(scope.scopes).size === scope.scopes.length ? [] : bad(SCOPES_SHAPE)),
-        ...(scope.pkce === "S256" ? [] : bad('pkce must be "S256"')),
+        ...(scope.pkce === "S256" || scope.pkce === "none" ? [] : bad('pkce must be "S256" or "none"')),
         ...(scope.flow === "broker" || scope.flow === "direct" ? [] : bad('flow must be "broker" or "direct"')),
       ];
     case "links.open":
@@ -549,6 +552,12 @@ function providerFindings(m: Obj, caps: Map<string, Obj>, registry: OAuthProvide
       if ((scope.flow === "broker" || scope.flow === "direct") && scope.flow !== entry.flow) {
         add("oauth-flow-mismatch", `auth.oauth: flow must be "${entry.flow}" for ${String(scope.provider)}`, at);
       }
+      const pkce = entry.pkce ?? "S256";
+      if ((scope.pkce === "S256" || scope.pkce === "none") && scope.pkce !== pkce) add("oauth-pkce-mismatch", `auth.oauth: pkce must be "${pkce}" for ${String(scope.provider)}`, at);
+      const floor = rangeFloor(isObj(m.engine) ? m.engine.sdk : undefined);
+      if ((entry.scopes.length === 0 || entry.pkce || entry.clientId || entry.clientSecret) && floor && !atLeast(floor, PROVIDER_CLIENT_SDK)) {
+        add("engine-too-old", `the provider ${String(scope.provider)} needs engine.sdk ^${PROVIDER_CLIENT_SDK} or later`, "engine.sdk");
+      }
       // Rule 2: every host, prefix and method inside the provider's registry entry.
       const fscope = fetch && isObj(fetch.scope) ? fetch.scope : {};
       (arr(fscope.hosts) ? fscope.hosts : []).forEach((h, i) => {
@@ -568,12 +577,16 @@ function providerFindings(m: Obj, caps: Map<string, Obj>, registry: OAuthProvide
     }
     // The token is one declared data item (PRD §11.1, "Data declaration").
     const items = isObj(m.data) && arr(m.data.items) ? m.data.items : [];
-    const token = items.some((it) => isObj(it) && it.store === "device-keychain" && it.encrypted === "keychain" && it.sync === "device-only" &&
+    const keychain = items.filter((it): it is Obj => isObj(it) && it.store === "device-keychain" && it.encrypted === "keychain" && it.sync === "device-only" &&
       it.backup === "excluded" && isObj(it.retention) && it.retention.kind === "until-deleted" && it.deletable === true && it.exportable === false &&
       arr(it.appPrivacy) && it.appPrivacy.length === 0);
-    if (!token) {
-      add("oauth-token-undeclared", 'auth.oauth: declare the token as a data item: store "device-keychain", encrypted "keychain", sync "device-only", backup "excluded", retention until-deleted, deletable true, exportable false, appPrivacy []', "data");
-    }
+    // An item holding only the user's client is not the token's.
+    const token = keychain.some((it) => !(arr(it.fields) && it.fields.length > 0 && it.fields.every((f) => f === "client_id" || f === "client_secret")));
+    if (!token) add("oauth-token-undeclared", `auth.oauth: declare the token as a data item: ${KEYCHAIN_ITEM}`, "data");
+    // The user's own OAuth client (SDK 1.6.0) is kept, and declared, the same way.
+    const client = [...(entry?.clientId ? ["client_id"] : []), ...(entry?.clientSecret ? ["client_secret"] : [])];
+    const missing = client.filter((f) => !keychain.some((it) => arr(it.fields) && it.fields.includes(f)));
+    if (missing.length) add("oauth-client-undeclared", `auth.oauth: declare ${missing.join(" and ")}, which the user enters for ${String(scope.provider)}, in a data item: ${KEYCHAIN_ITEM}`, "data");
   }
   return out;
 }
@@ -756,8 +769,8 @@ export interface Widening {
   capability: string;
   what:
     | "new-extension" | "new-capability" | "now-required" | "window" | "detailWindow" | "metrics" | "fields" | "precision" | "quotaKb"
-    /** `auth.oauth` (SDK 1.2.0, PRD §11.1): another provider, an added scope, `direct` becoming `broker`. */
-    | "provider" | "scopes" | "flow"
+    /** `auth.oauth` (SDK 1.2.0, PRD §11.1): another provider, an added scope, `direct` becoming `broker`, PKCE dropped (1.6.0). */
+    | "provider" | "scopes" | "flow" | "pkce"
     /** `network.fetch`: a new host, a prefix outside an approved one, a new method, `query-only` dropped, higher caps. `links.open` (1.5.0): `hosts` and `pathPrefix` alike. */
     | "hosts" | "pathPrefix" | "methods" | "graphql" | "maxResponseKb" | "perHour";
   from: unknown;
@@ -842,7 +855,7 @@ function linkWidenings(a: Obj, b: Obj): Widening[] {
   return out;
 }
 
-/** Another provider, any scope not approved before, or `direct` becoming `broker` (`broker` to `direct` narrows). */
+/** Another provider, any scope not approved before, or `direct` becoming `broker` (`broker` to `direct` narrows), or PKCE dropped. */
 function oauthWidenings(a: Obj, b: Obj): Widening[] {
   const out: Widening[] = [];
   const w = (what: Widening["what"], from: unknown, to: unknown) => out.push({ capability: "auth.oauth", what, from, to });
@@ -850,6 +863,7 @@ function oauthWidenings(a: Obj, b: Obj): Widening[] {
   const was = new Set(arr(a.scopes) ? a.scopes : []);
   if ((arr(b.scopes) ? b.scopes : []).some((x) => !was.has(x))) w("scopes", a.scopes, b.scopes);
   if (b.flow === "broker" && a.flow !== "broker") w("flow", a.flow, b.flow);
+  if (b.pkce === "none" && a.pkce !== "none") w("pkce", a.pkce, b.pkce);
   return out;
 }
 

@@ -11,7 +11,7 @@
   },
   "reference": "https://developer.spotify.com/documentation/web-api",
   "engine": {
-    "sdk": "^1.5.0"
+    "sdk": "^1.6.0"
   },
   "platforms": [
     "ios"
@@ -87,6 +87,23 @@
           "access_token",
           "refresh_token",
           "expires_at"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "oauth.client",
+        "plain": "The Client ID of your own Spotify app, kept in this iPhone's Keychain and sent only to Spotify",
+        "fields": [
+          "client_id"
         ],
         "store": "device-keychain",
         "encrypted": "keychain",

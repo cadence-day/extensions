@@ -36,8 +36,13 @@ export const CONTRACT_VERSION = 1 as const;
  * `openLink` (`checkLinkUrl`). A manifest can never certify itself:
  * certification is Cadence's, recorded in the app. An extension that uses
  * any of them declares `engine.sdk: "^1.5.0"`.
+ * 1.6.0 adds, without breaking 1.5.0, three things a provider can be
+ * (`OAuthProviderEntry`): without scopes (`scopes: []`), without PKCE (`pkce:
+ * "none"`), and signed in to with the user's own OAuth client (`clientId`,
+ * `clientSecret`), which the manifest declares as a Keychain data item. An
+ * extension for such a provider declares `engine.sdk: "^1.6.0"`.
  */
-export const SDK_VERSION = "1.5.0";
+export const SDK_VERSION = "1.6.0";
 
 export type WidgetSize = "square" | "half" | "flow";
 export type Platform = "ios" | "web" | "android";
@@ -142,8 +147,8 @@ export interface OAuthScope {
   provider: string;
   /** A non-empty subset of the registry's read-only scopes for that provider; `[]` only when the registry lists none (`github`). */
   scopes: string[];
-  /** Always "S256": the engine always uses PKCE, even where the provider ignores it. */
-  pkce: "S256";
+  /** "S256": the engine uses PKCE, even where the provider ignores it. "none" (1.6.0) only, and always, when the registry says the provider has none. */
+  pkce: "S256" | "none";
   /** Must equal the registry's flow for the provider. */
   flow: OAuthFlow;
 }

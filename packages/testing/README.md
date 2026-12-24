@@ -44,7 +44,7 @@ example):
 - `host.provider` exposes `connection`, `requests` (what was sent, header
   included), `refreshes`, `connect()` and `disconnect()`.
 - `githubReplies` and `spotifyReplies` build those providers' synthetic answers
-  for `respond`: `graphql`, `commits`, `recentlyPlayed`, and the ones that are
+  for `respond`: `graphql`, `recentlyPlayed`, and the ones that are
   not data: `graphqlRefused` (a 200 with `FORBIDDEN` or `INSUFFICIENT_SCOPES`),
   `forbidden` (a 403), `rateLimited`. A refusal reaches `select` and leaves
   `host.provider.connection` at `connected`. `fixtures/github-peek` and

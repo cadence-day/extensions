@@ -82,12 +82,11 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
 `packages/check`:
 
 - **Name a provider, never add one.** `auth.oauth`'s scope is `{ provider,
-  scopes, pkce: "S256", flow }`. The provider, its read-only scopes and its
-  flow must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
+  scopes, pkce, flow }`. The provider, its read-only scopes, its flow and its
+  `pkce` (`"S256"`, or `"none"` where the provider has no PKCE) must match `OAUTH_PROVIDERS` in the SDK (today: `strava`, scope
   `activity:read`, flow `broker`; `linear`, scope `read`, flow `broker`,
   `api.linear.app/graphql` `POST` `query-only`; `github`, no scopes, flow
-  `broker`, `api.github.com/graphql` `POST` `query-only` and
-  `api.github.com/search/commits` `GET`; `spotify`, scope
+  `broker`, `api.github.com/graphql` `POST` `query-only`; `spotify`, scope
   `user-read-recently-played`, flow `direct`,
   `api.spotify.com/v1/me/player/recently-played` `GET`, with the client id of
   the user's own Spotify app, `clientId: "user"`). `scopes` is `[]` only
@@ -109,6 +108,15 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }`. The rules, all checked by
   `encrypted: "keychain"`, `sync: "device-only"`, `backup: "excluded"`,
   `retention: { kind: "until-deleted" }`, `deletable: true`, `exportable:
   false`, `appPrivacy: []`.
+- **The user's own client (SDK 1.6.0).** Where the registry says `clientId:
+  "user"` (`spotify`), each user registers an app at the provider and enters
+  its client id on the phone; with `clientSecret: "user"`, its secret too. The
+  engine keeps both and your code never sees them, so declare them like the
+  token: a data item with the same values whose `fields` name `client_id` (and
+  `client_secret`). These providers, and `github`, need `"^1.6.0"`.
+- **One round of requests.** `request` gets the fragment, never an earlier
+  answer, so a request can't depend on another. Ask for everything in one
+  GraphQL query and filter in `select`.
 - **Still no `fetch`.** Your code asks with a query, `{ capability:
   "network.fetch", key, params: { host, path, method, query?, body? } }`; the
   engine checks it (`checkFetchRequest`), attaches the token and returns

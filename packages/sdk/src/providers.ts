@@ -24,11 +24,20 @@ export interface OAuthProviderEntry {
   /**
    * Whose OAuth client signs in. Absent: Cadence's own. `"user"`: each user
    * registers an app at the provider and enters its client id on the phone;
-   * only with flow `direct` (PKCE, so there is no client secret anywhere). The
-   * engine keeps the id: an extension never sees it, and a manifest never
-   * holds it.
+   * only with flow `direct`. The engine keeps it in the Keychain and sends it
+   * only to the provider: an extension never sees it, and a manifest never
+   * holds it but declares where it is kept (a data item with `client_id`).
    */
   clientId?: "user";
+  /**
+   * The provider asks for a client secret even in the direct flow, and the
+   * user enters their own app's. Kept, sent and declared like `clientId`, with
+   * which it always goes (`client_secret`). Absent: there is no secret, or the
+   * broker holds Cadence's. A secret of Cadence's never reaches the phone.
+   */
+  clientSecret?: "user";
+  /** `"none"`: the provider has no PKCE, and a manifest says so (`pkce: "none"`). Absent: `"S256"`. */
+  pkce?: "none";
   /** Every host, prefix and method an extension for this provider may declare (rule 2). */
   hosts: readonly FetchHostGrant[];
 }
@@ -55,16 +64,13 @@ export const OAUTH_PROVIDERS: OAuthProviderRegistry = deepFreeze({
   /**
    * Broker flow: the token exchange needs the client secret. A GitHub App has
    * no OAuth scopes: its read-only permissions are set in its registration and
-   * the user picks the repositories. Two paths only: GraphQL queries, and the
-   * REST commit search (GraphQL has none).
+   * the user picks the repositories. One endpoint, and queries only: a
+   * mutation is refused before the engine sends it. No REST path.
    */
   github: {
     flow: "broker",
     scopes: [],
-    hosts: [
-      { host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" },
-      { host: "api.github.com", pathPrefix: "/search/commits", methods: ["GET"] },
-    ],
+    hosts: [{ host: "api.github.com", pathPrefix: "/graphql", methods: ["POST"], graphql: "query-only" }],
   },
   /**
    * Direct flow: PKCE from the device with the client id of the user's own
