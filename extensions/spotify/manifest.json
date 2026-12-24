@@ -1,0 +1,171 @@
+{
+  "contractVersion": 1,
+  "id": "spotify",
+  "name": "Spotify",
+  "summary": "The music you played in the fragments you log",
+  "icon": "music",
+  "version": "0.0.0",
+  "author": {
+    "name": "Bruno Adam",
+    "email": "bruno@cadence.day",
+    "kind": "community"
+  },
+  "reference": "https://developer.spotify.com/documentation/web-api",
+  "engine": {
+    "sdk": "^1.6.0"
+  },
+  "platforms": [
+    "ios"
+  ],
+  "flag": "spotify",
+  "capabilities": [
+    {
+      "id": "auth.oauth",
+      "scope": {
+        "provider": "spotify",
+        "scopes": [
+          "user-read-recently-played"
+        ],
+        "pkce": "S256",
+        "flow": "direct"
+      },
+      "reason": "Reads the tracks you played recently. It can't control playback."
+    },
+    {
+      "id": "network.fetch",
+      "scope": {
+        "hosts": [
+          {
+            "host": "api.spotify.com",
+            "pathPrefix": "/v1/me/player/recently-played",
+            "methods": [
+              "GET"
+            ]
+          }
+        ],
+        "maxResponseKb": 512,
+        "perHour": 60
+      },
+      "reason": "Asks Spotify for the last tracks you played."
+    },
+    {
+      "id": "links.open",
+      "scope": {
+        "hosts": [
+          {
+            "host": "open.spotify.com",
+            "pathPrefix": "/track/"
+          }
+        ]
+      },
+      "reason": "Opens a track in Spotify when you tap it."
+    }
+  ],
+  "widgets": [
+    {
+      "key": "tracks",
+      "titleKey": "widget.tracks.title",
+      "descriptionKey": "widget.tracks.description",
+      "sizes": [
+        "flow"
+      ],
+      "defaultSize": "flow",
+      "requires": [
+        "auth.oauth",
+        "network.fetch"
+      ],
+      "hasDetail": true
+    }
+  ],
+  "detailSheet": {
+    "key": "tracks"
+  },
+  "data": {
+    "items": [
+      {
+        "key": "oauth.token",
+        "plain": "Your Spotify sign-in, kept in this iPhone's Keychain and never on Cadence's servers",
+        "fields": [
+          "access_token",
+          "refresh_token",
+          "expires_at"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "oauth.client",
+        "plain": "The Client ID of your own Spotify app, kept in this iPhone's Keychain and sent only to Spotify",
+        "fields": [
+          "client_id"
+        ],
+        "store": "device-keychain",
+        "encrypted": "keychain",
+        "sync": "device-only",
+        "backup": "excluded",
+        "retention": {
+          "kind": "until-deleted"
+        },
+        "deletable": true,
+        "exportable": false,
+        "appPrivacy": []
+      },
+      {
+        "key": "spotify.tracks",
+        "plain": "The tracks you played (title, artist, link, length, when), read live from Spotify when you open a fragment, never stored",
+        "fields": [
+          "id",
+          "name",
+          "artists",
+          "external_urls",
+          "duration_ms",
+          "played_at"
+        ],
+        "store": "device-memory",
+        "encrypted": "none",
+        "sync": "device-only",
+        "backup": "n/a",
+        "retention": {
+          "kind": "not-stored"
+        },
+        "deletable": false,
+        "exportable": false,
+        "appPrivacy": []
+      }
+    ]
+  },
+  "locales": {
+    "en": {
+      "widget.tracks.title": "Music",
+      "widget.tracks.description": "Tracks you played on Spotify in this fragment",
+      "widget.tracks.label": "Music played in this fragment",
+      "summary.count.one": "1 track",
+      "summary.count.other": "{count} tracks",
+      "summary.time": "{count} · about {time}",
+      "widget.tracks.more": "+{count} more",
+      "detail.tracks.label": "Tracks played in this fragment, in order",
+      "track.repeats": "{artist} ×{count}",
+      "track.detail": "{time} · {artist}",
+      "track.open": "Open in Spotify",
+      "track.openLabel": "{title}, {artist}. Opens in Spotify",
+      "track.untitled": "Untitled track",
+      "track.unknownArtist": "Unknown artist",
+      "partial": "Spotify only shares your last 50 tracks, so earlier music in this fragment may be missing",
+      "attribution": "Spotify",
+      "empty.none": "No music in this fragment",
+      "empty.tooOld": "Spotify only shares your last 50 tracks",
+      "empty.setUp": "Connect Spotify in Settings, Extensions, with the Client ID of your own Spotify app",
+      "empty.refused": "Spotify did not allow this. Check your app in the Spotify developer dashboard",
+      "empty.rateLimited": "Spotify is busy right now. Try again in a few minutes",
+      "empty.unread": "Can't reach Spotify right now"
+    }
+  }
+}
