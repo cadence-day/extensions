@@ -103,10 +103,9 @@ export const startedIn = (a: Activity, span: Span): boolean => a.startMs >= span
 export type Answer = { kind: "rows"; rows: Activity[] } | { kind: "rateLimited" } | { kind: "noData" };
 
 /**
- * A 200 with a JSON array is rows; a 429 is Strava's rate limit (shared by
- * every Cadence user); anything else is nothing to show. A 401 never reaches
- * here: the engine refreshes once, retries once, then answers
- * `unavailable.reconnect` without calling `select`.
+ * A 200 with a JSON array is rows; a 429 is the rate limit of the user's
+ * own Strava app; anything else is nothing to show. A 401 never reaches here:
+ * the engine refreshes once and retries once.
  */
 export function readAnswer(res: FetchResponse | undefined): Answer {
   if (!res) return { kind: "noData" };

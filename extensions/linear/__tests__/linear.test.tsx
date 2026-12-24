@@ -253,10 +253,10 @@ describe("states", () => {
     expect(h.provider.requests.map((r) => r.authorization)).toEqual([`Bearer ${FAKE_ACCESS_TOKEN}`, `Bearer ${FAKE_ACCESS_TOKEN}.r1`]);
   });
 
-  it("asks to reconnect after a second 401 or a refused refresh", async () => {
+  it("asks to reconnect after a refused refresh; a 401 after one that worked is no data, still connected", async () => {
     const twice = host(() => ({ status: 401, json: {} }));
-    expect(reasonOf(await widget(twice))).toBe("unavailable.reconnect");
-    expect(twice.provider.connection).toBe("reconnect");
+    expect(reasonOf(await widget(twice))).toBe("no-data");
+    expect(twice.provider.connection).toBe("connected");
     const refused = host(() => ({ status: 401, json: {} }), { provider: { refresh: "invalid_grant" } });
     expect(reasonOf(await widget(refused))).toBe("unavailable.reconnect");
   });

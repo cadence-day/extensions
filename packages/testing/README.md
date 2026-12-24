@@ -38,8 +38,9 @@ example):
 - Each `network.fetch` query goes through the SDK's `checkFetchRequest`, the
   `perHour` budget, the connection, then `respond`, with `Authorization:
   Bearer <FAKE_ACCESS_TOKEN>` attached by the host only. A 401 refreshes once
-  (the token rotates) and retries once; `refresh: "invalid_grant"` or a second
-  401 moves to `reconnect`. `acceptFetchResponse` decides what the extension
+  (the token rotates) and retries once; `refresh: "invalid_grant"` moves to
+  `reconnect`. A 401 after a refresh that worked is a refused permission:
+  `no-data`, still connected, and not refreshed again. `acceptFetchResponse` decides what the extension
   gets; results are keyed by the query's `key`.
 - `host.provider` exposes `connection`, `requests` (what was sent, header
   included), `refreshes`, `connect()` and `disconnect()`.
@@ -49,6 +50,9 @@ example):
   `forbidden` (a 403), `rateLimited`. A refusal reaches `select` and leaves
   `host.provider.connection` at `connected`. `fixtures/github-peek` and
   `fixtures/spotify-peek` are the examples.
+- A widget's or sheet's `followUp` (SDK 1.6.0) runs as in the engine: at most
+  once, after a first round that answered something, checked whole by
+  `checkFollowUp`. A skipped one records `data-unexpected` in `issues`.
 - `disabled: true` is the kill switch: `unavailable.disabled` before any
   request.
 

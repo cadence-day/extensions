@@ -568,6 +568,8 @@ describe("provider extensions (SDK 1.2.0, PRD §11.1 rules 1 to 6)", () => {
   it("rule 6: the fetch token ban stays for provider extensions", () => {
     const found = codes(checkPackage(loadPackage(join(FIXTURES, "bad-provider-fetch-call"))));
     expect(found).toEqual(["network-api"]);
+    // SDK 1.6.0: a follow-up is extension code like any other.
+    expect(scan('export const w = { request: () => [], followUp: () => [fetch("https://example.com")] };')).toEqual(["network-api"]);
   });
 
   it("the token is one declared Keychain item with the PRD's values", () => {

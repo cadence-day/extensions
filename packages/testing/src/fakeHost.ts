@@ -17,12 +17,14 @@
  * `openLink` presses against the granted `links.open` hosts (`linkOpens`;
  * anything outside them is ignored, as in the engine) and shows what the
  * gallery reads from the manifest (`about`: author, email, reference; never a
- * certification, which only the app grants). No app import and no
+ * certification, which only the app grants). Since SDK 1.6.0 it runs a
+ * widget's or sheet's `followUp`, and a 401 after a refresh that worked is a
+ * refused permission (`no-data`), not a lost sign-in. No app import and no
  * react-native.
  */
 import { createElement, type ComponentType, type ReactElement } from "react";
 import {
-  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, clampWindow, createTranslator, effectivePreferences, formatDistance,
+  CAPABILITY_MAX_DAYS, acceptFetchResponse, checkFetchRequest, checkFollowUp, clampWindow, createTranslator, effectivePreferences, formatDistance,
   gateScope, isFetchKey, metricPress, pickUnit, preferenceGates, resolvePress, roundMetric, startOfLocalDay, windowFor,
   type CapabilityId, type CapabilityQuery, type CapabilityResults, type CapabilityScope, type CapabilityWindow, type ClosedGates,
   type DetailContext, type EmptyReason, type ExtensionAuthor, type ExtensionDefinition, type LinkHostGrant, type FetchRequest, type FetchResponse, type FullscreenMapParams, type IssueCode,
@@ -92,7 +94,8 @@ export interface FakeProviderOptions {
   /**
    * What the refresh after a 401 does: "ok" (default; the token rotates and
    * the request is retried once) or "invalid_grant" (the token is deleted:
-   * `reconnect`). A second 401 after a refresh is `reconnect` too.
+   * `reconnect`). A 401 after a refresh that worked is a refused permission:
+   * `no-data`, the token is kept, and its next 401s are not refreshed.
    */
   refresh?: "ok" | "invalid_grant";
 }
@@ -183,7 +186,7 @@ export interface FakeDetail {
   readonly params: unknown;
   /** Every params value the sheet has had, opening params first. */
   readonly history: readonly unknown[];
-  /** What the last resolve asked the engine for, after the declared-capability cut. */
+  /** What the last resolve asked the engine for, after the declared-capability cut; a follow-up's queries last. */
   readonly queries: readonly CapabilityQuery[];
   readonly state: WidgetState<unknown>;
   readonly closed: boolean;
@@ -262,6 +265,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
   let connection: FakeConnection = providerOpts.connection ?? "connected";
   let token = FAKE_ACCESS_TOKEN;
   let refreshes = 0;
+  /** The token the provider refused right after giving it. The engine forgets this after 15 minutes; `now` is fixed here. */
+  let refusedToken: string | null = null;
   /** Every request sent; its length is also the hour's budget used (`now` is fixed, so one hour). */
   const requests: FakeProviderRequest[] = [];
   let budgetUsed = 0;
@@ -277,8 +282,9 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
    * check the hour's budget; read the Keychain (not connected:
    * `unavailable.permission`; needs a reconnect: `unavailable.reconnect`);
    * send with the token; on a 401 one refresh and one retry; an
-   * `invalid_grant` refresh or a second 401 deletes the token. One query uses
-   * one unit of `perHour`, the retry included.
+   * `invalid_grant` refresh deletes the token; a 401 after a refresh that
+   * worked is a refused permission, so the token is kept. One query uses one
+   * unit of `perHour`, the retry included.
    */
   function fetchOne(q: CapabilityQuery): Outcome {
     const scope = scopeOf("network.fetch");
@@ -293,6 +299,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     budgetUsed++;
     let reply = send(req);
     if (typeof reply === "object" && reply.status === 401) {
+      if (refusedToken === token) return EMPTY;
       if (providerOpts.refresh === "invalid_grant") {
         connection = "reconnect";
         return { ok: false, reason: "unavailable.reconnect" };
@@ -301,8 +308,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       token = `${FAKE_ACCESS_TOKEN}.r${refreshes}`;
       reply = send(req);
       if (typeof reply === "object" && reply.status === 401) {
-        connection = "reconnect";
-        return { ok: false, reason: "unavailable.reconnect" };
+        refusedToken = token;
+        return EMPTY;
       }
     }
     if (typeof reply !== "object") return EMPTY; // network error or timeout: the token is kept
@@ -376,8 +383,28 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
     return resolveWithReason(queries, at).results;
   }
 
-  /** request → declared cut → resolve → select, as the engine runs it; untrusted output becomes NO_DATA. */
-  function run(request: () => CapabilityQuery[], select: (r: CapabilityResults) => unknown, at: ResolveAt) {
+  /**
+   * The second round (SDK 1.6.0): `followUp` with the first round's results,
+   * checked whole by `checkFollowUp`, resolved like the first round, merged
+   * under its own keys. A throw or a bad query is reported and skipped.
+   */
+  function runFollowUp(followUp: (r: CapabilityResults) => unknown, first: readonly CapabilityQuery[], results: CapabilityResults, at: ResolveAt) {
+    let next: readonly CapabilityQuery[] | null = null;
+    try {
+      next = checkFollowUp(scopeOf("network.fetch"), first, followUp(Object.freeze({ ...results })));
+    } catch {
+      /* reported below */
+    }
+    if (!next) report("data-unexpected");
+    if (!next?.length) return { queries: [], results };
+    const more = resolveWithReason(next, at).results["network.fetch"];
+    return { queries: next, results: more ? { ...results, "network.fetch": Object.freeze({ ...results["network.fetch"], ...more }) } : results };
+  }
+
+  /** request → declared cut → resolve → followUp → resolve → select, as the engine runs it; untrusted output becomes NO_DATA. */
+  function run(
+    request: () => CapabilityQuery[], select: (r: CapabilityResults) => unknown, at: ResolveAt, followUp?: (r: CapabilityResults) => unknown,
+  ) {
     let queries: CapabilityQuery[];
     try {
       queries = request().filter((q) => declaredIds.has(q.capability));
@@ -386,9 +413,16 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       return { queries: [], state: NO_DATA as WidgetState<unknown> };
     }
     if (opts.disabled) return { queries, state: DISABLED as WidgetState<unknown> };
-    const { results, reason } = resolveWithReason(queries, at);
+    const first = resolveWithReason(queries, at);
+    let { results } = first;
+    const { reason } = first;
     if (queries.length > 0 && Object.keys(results).length === 0) {
       return { queries, state: (reason === "no-data" ? NO_DATA : Object.freeze({ status: "empty", reason })) as WidgetState<unknown> };
+    }
+    if (followUp) {
+      const second = runFollowUp(followUp, queries, results, at);
+      results = second.results;
+      queries = [...queries, ...second.queries];
     }
     try {
       const s = select(results);
@@ -438,7 +472,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
         return;
       }
       const at: ResolveAt = { surface: "detail", anchor: { startMs: context.windowStartMs, endMs: context.windowEndMs }, timeslice: c };
-      const r = run(() => sheet.request(params, context), (res) => sheet.select(res, context, params), at);
+      const r = run(() => sheet.request(params, context), (res) => sheet.select(res, context, params), at,
+        sheet.followUp && ((res) => sheet.followUp!(res, context, params)));
       queries = r.queries;
       state = r.state;
     };
@@ -550,7 +585,7 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       get requests(): readonly Readonly<FakeProviderRequest>[] { return requests; },
       get refreshes(): number { return refreshes; },
       /** Gallery "Connect" succeeded: a fresh token. */
-      connect(): void { connection = "connected"; token = FAKE_ACCESS_TOKEN; },
+      connect(): void { connection = "connected"; token = FAKE_ACCESS_TOKEN; refusedToken = null; },
       /** "Disconnect": the token is deleted. */
       disconnect(): void { connection = "disconnected"; },
     },
@@ -563,7 +598,8 @@ export function createFakeHost(def: ExtensionDefinition, opts: FakeHostOptions =
       const anchor = { startMs: o.ctx.startMs, endMs: Math.min(o.ctx.endMs, now) };
       const state: WidgetState<unknown> = mode === "sample"
         ? widget.fixtures(o.seed ?? 1, size)
-        : run(() => widget.request(o.ctx), (res) => widget.select(res, o.ctx), { surface: "widget", anchor, timeslice: o.ctx }).state;
+        : run(() => widget.request(o.ctx), (res) => widget.select(res, o.ctx), { surface: "widget", anchor, timeslice: o.ctx },
+          widget.followUp && ((res) => widget.followUp!(res, o.ctx))).state;
       const open = hasDetail && mode === "live" ? (params?: unknown) => void openDetail({ context: o.ctx, params }) : undefined;
       return createElement(widget.Component, { state, size, mode, ui, format, t, preferences, measurementSystem, openDetail: open });
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FETCH_LIMITS, OAUTH_PROVIDERS, acceptFetchResponse, checkFetchRequest, hostProblem, isCleanPath, isFetchKey,
+  FETCH_LIMITS, OAUTH_PROVIDERS, acceptFetchResponse, checkFetchRequest, checkFollowUp, hostProblem, isCleanPath, isFetchKey,
   isGraphqlQueryOnly, pathWithin, type FetchHostGrant, type FetchScope,
 } from "../src/index";
 
@@ -261,5 +261,22 @@ describe("OAUTH_PROVIDERS (the registry's public part)", () => {
         if (h.graphql) expect(h.methods).toEqual(["POST"]);
       }
     }
+  });
+});
+
+describe("checkFollowUp (SDK 1.6.0): all or nothing", () => {
+  const q = (key: unknown, path = "/api/v3/athlete") => ({ capability: "network.fetch", key, params: get(path) }) as never;
+  it("returns the list when every query is one the first round could have made, under new keys", () => {
+    const next = [q("b"), q("c")];
+    expect(checkFollowUp(scope(STRAVA), [q("a"), { capability: "storage.kv", key: "b" }], next)).toBe(next);
+    expect(checkFollowUp(scope(STRAVA), [q("a")], [])).toEqual([]);
+    expect(checkFollowUp(null, [], [])).toEqual([]);
+  });
+  it("refuses the whole list for one bad query, or without a grant", () => {
+    for (const bad of [q("a"), q("b"), q(undefined), q("x y"), q("c", "/oauth/token"), { capability: "storage.kv" } as never, null as never]) {
+      expect(checkFollowUp(scope(STRAVA), [q("a")], [q("b"), bad])).toBeNull();
+    }
+    for (const list of [null, undefined, {}, "x"]) expect(checkFollowUp(scope(STRAVA), [], list)).toBeNull();
+    expect(checkFollowUp(undefined, [], [q("a")])).toBeNull();
   });
 });

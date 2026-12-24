@@ -16,40 +16,50 @@ const text = async (el: ReactElement | null) => {
 };
 
 const MIN = 60_000;
-/** A commit by `login`, authored `min` minutes into the fragment. */
-const commit = (oid: string, min = 5, login = "octo") => ({ oid, authoredDate: new Date(START + min * MIN).toISOString(), author: { user: login ? { login } : null } });
+/** A commit of the viewer's, authored `min` minutes into the fragment. */
+const commit = (oid: string, min = 5) => ({ oid, authoredDate: new Date(START + min * MIN).toISOString() });
 const page = (nodes: unknown[], hasNextPage = false) => ({ pageInfo: { hasNextPage }, nodes });
 type Commit = ReturnType<typeof commit>;
+let nextId = 0;
 const repo = (owner: string, name: string, branches: Commit[][], o: { isPrivate?: boolean; more?: boolean } = {}) => ({
-  owner: { login: owner }, name, isPrivate: o.isPrivate ?? false, pushedAt: new Date(START + H).toISOString(),
+  id: `R_${nextId++}`, owner: { login: owner }, name, isPrivate: o.isPrivate ?? false, pushedAt: new Date(START + H).toISOString(),
   refs: page(branches.map((b) => ({ target: { history: page(b, o.more) } }))),
 });
 const pull = (number: number, owner: string, name: string, isPrivate = false) => ({
   number, title: `Change ${number}`, url: `https://github.com/${owner}/${name}/pull/${number}`, repository: { owner: { login: owner }, name, isPrivate },
 });
-const data = (repos: unknown[], pulls: unknown[] = []) => ({ viewer: { login: "octo", repositories: page(repos) }, pulls: { nodes: pulls } });
-const work = (repos: unknown[], pulls: unknown[] = []) => githubReplies.graphql(data(repos, pulls));
-const gh = (reply: FakeProviderReply, o: FakeHostOptions = {}) => createFakeHost(github, { now: NOW, ...o, provider: { respond: () => reply } });
+/** The second round's `data`. */
+const data = (repos: unknown[], pulls: unknown[] = []) => ({ repos, pulls: { nodes: pulls } });
+type Reply = { start: FakeProviderReply; work: FakeProviderReply };
+const start = (repos: unknown[]) => githubReplies.graphql({ viewer: { id: "U_octo", login: "octo", repositories: page(repos) } });
+const work = (repos: unknown[], pulls: unknown[] = []): Reply => ({ start: start(repos), work: githubReplies.graphql(data(repos, pulls)) });
+const operation = (body: string | null) => (JSON.parse(body!) as { operationName: string }).operationName;
+const gh = (r: Reply, o: FakeHostOptions = {}) =>
+  createFakeHost(github, { now: NOW, ...o, provider: { ...o.provider, respond: (q) => (operation(q.body) === "Start" ? r.start : r.work) } });
 
 describe("github on the fake host", () => {
-  it("one GraphQL query with variables covers repositories, branches, commits and pull requests, and no file", () => {
-    const h = gh(work([repo("acme", "app", [[commit("a")]])]));
+  it("two rounds: who the viewer is, then their commits by id in what was pushed since; and no file", () => {
+    const old = { ...repo("acme", "old", []), pushedAt: new Date(START - 1).toISOString() };
+    const app = repo("acme", "app", [[commit("a")]]);
+    const h = gh({ start: start([app, old]), work: githubReplies.graphql(data([app])) });
     expect(h.openDetail({ context: ctx }).state.status).toBe("ready");
-    expect(h.provider.requests.map((r) => [r.method, r.url])).toEqual([["POST", "https://api.github.com/graphql"]]);
-    const body = JSON.parse(h.provider.requests[0]!.body!) as { query: string; variables: object };
-    expect(body.variables).toMatchObject({ since: "2026-03-10T09:00:00.000Z", pulls: "is:pr author:@me updated:2026-03-10T09:00:00.000Z..2026-03-10T10:00:00.000Z" });
-    expect(body.query).not.toMatch(/\b(blob|tree|file|files|object|diff|patch|entries|text)\b/i);
+    expect(h.provider.requests.map((r) => [r.method, r.url, operation(r.body)])).toEqual([
+      ["POST", "https://api.github.com/graphql", "Start"], ["POST", "https://api.github.com/graphql", "Work"],
+    ]);
+    const second = JSON.parse(h.provider.requests[1]!.body!) as { variables: object };
+    expect(second.variables).toMatchObject({ me: "U_octo", repos: [app.id], since: "2026-03-10T09:00:00.000Z", pulls: "is:pr author:octo updated:2026-03-10T09:00:00.000Z..2026-03-10T10:00:00.000Z" });
+    for (const r of h.provider.requests) expect(r.body).not.toMatch(/\b(blob|tree|file|files|object|diff|patch|entries|text)\b/i);
   });
 
   it("counts the viewer's commits of the fragment by author date, once across branches, by repository", () => {
-    const main = [commit("a"), commit("b", 59), commit("late", 60), commit("early", -1), commit("theirs", 5, "hubot"), commit("unlinked", 5, "")];
-    const h = gh(work([repo("acme", "app", [main, [commit("a"), commit("c")]]), repo("octo", "dots", [[commit("d")]]), repo("acme", "quiet", [[commit("x", 5, "hubot")]])]));
+    const main = [commit("a"), commit("b", 59), commit("late", 60), commit("early", -1)];
+    const h = gh(work([repo("acme", "app", [main, [commit("a"), commit("c")]]), repo("octo", "dots", [[commit("d")]]), repo("acme", "quiet", [[]])]));
     expect(h.openDetail({ context: ctx }).state).toMatchObject({ status: "ready", data: { commits: 4, atLeast: false, repos: [{ owner: "acme", name: "app", commits: 3 }, { owner: "octo", name: "dots", commits: 1 }] } });
   });
 
-  it("a page that was not the last says At least, even when none of it was the viewer's", async () => {
+  it("a page that was not the last says At least, even when none of it was in the fragment", async () => {
     expect(await text(gh(work([repo("acme", "app", [[commit("a")]], { more: true })])).renderWidget("work", { ctx }))).toContain("At least 1 commits");
-    expect(await text(gh(work([repo("acme", "app", [[commit("a", 5, "hubot")]], { more: true })])).renderWidget("work", { ctx }))).toContain("At least 0 commits");
+    expect(await text(gh(work([repo("acme", "app", [[commit("a", 90)]], { more: true })])).renderWidget("work", { ctx }))).toContain("At least 0 commits");
   });
 
   it("a sheet with a section per organization; each pull request opens on github.com", async () => {
@@ -74,27 +84,30 @@ describe("github on the fake host", () => {
 });
 
 describe("a permission refusal is an answer, not a lost sign-in", () => {
-  const state = (reply: FakeProviderReply) => {
-    const h = gh(reply);
+  const EMPTY_START = start([]);
+  const state = (r: Reply) => {
+    const h = gh(r);
     const s = h.openDetail({ context: ctx }).state;
     expect([h.provider.connection, h.provider.refreshes]).toEqual(["connected", 0]);
     return s;
   };
-  it("a GraphQL 200 with FORBIDDEN or INSUFFICIENT_SCOPES, and a 403: the extension names it itself", () => {
-    for (const reply of [githubReplies.graphqlRefused("FORBIDDEN"), githubReplies.graphqlRefused("INSUFFICIENT_SCOPES"), githubReplies.forbidden()]) {
-      expect(state(reply)).toEqual({ status: "empty", reason: "ext.github-peek.empty.refused" });
-    }
+  const both = (r: FakeProviderReply) => [state({ start: r, work: r }), state({ start: EMPTY_START, work: r })];
+  const reason = (key: string) => ({ status: "empty", reason: `ext.github-peek.empty.${key}` });
+
+  it("a GraphQL 200 with FORBIDDEN or INSUFFICIENT_SCOPES, in either round: the extension names it itself", () => {
+    for (const type of ["FORBIDDEN", "INSUFFICIENT_SCOPES"] as const) expect(both(githubReplies.graphqlRefused(type))).toEqual([reason("refused"), reason("refused")]);
+    expect(state({ start: githubReplies.forbidden(), work: EMPTY_START })).toEqual(reason("refused"));
   });
   it("one field refused: the rest of the answer is still shown, marked partial; an empty rest is never None", () => {
-    const refused = (repos: unknown[]) => githubReplies.graphqlRefused("FORBIDDEN", { data: { ...data(repos), pulls: null }, path: ["pulls"] });
+    const refused = (repos: unknown[]): Reply => ({ start: start(repos), work: githubReplies.graphqlRefused("FORBIDDEN", { data: { ...data(repos), pulls: null }, path: ["pulls"] }) });
     expect(state(refused([repo("acme", "app", [[commit("a")]])]))).toMatchObject({ status: "ready", data: { commits: 1, partial: true } });
-    expect(state(refused([]))).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
+    expect(state(refused([]))).toEqual(reason("unread"));
   });
-  it("rate limits, a network error and nothing done are not a refusal", async () => {
-    for (const reply of [githubReplies.graphqlRateLimited(), githubReplies.rateLimited()]) expect(state(reply)).toEqual({ status: "empty", reason: "ext.github-peek.empty.unread" });
-    expect(state("network-error")).toEqual({ status: "empty", reason: "no-data" });
-    expect(await text(gh("timeout").renderWidget("work", { ctx }))).toContain("ext.github-peek.empty.unread");
-    expect(state(work([]))).toEqual({ status: "empty", reason: "ext.github-peek.empty.none" });
+  it("rate limits, a failed second round and nothing done are not a refusal", async () => {
+    for (const r of [githubReplies.graphqlRateLimited(), githubReplies.rateLimited()]) expect(both(r)).toEqual([reason("unread"), reason("unread")]);
+    expect(state({ start: "network-error", work: "network-error" })).toEqual({ status: "empty", reason: "no-data" });
+    expect(state({ start: EMPTY_START, work: "timeout" })).toEqual(reason("unread"));
+    expect(state(work([]))).toEqual(reason("none"));
   });
 });
 

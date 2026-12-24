@@ -36,8 +36,8 @@ There is no detail sheet.
 - Each group is in time order, then by identifier.
 
 States, all quiet: not connected is a line pointing to Settings, never a
-sign-in prompt (`ext.linear.empty.notConnected`); a refused refresh or a
-second 401 is the engine's `unavailable.reconnect`; the kill switch is
+sign-in prompt (`ext.linear.empty.notConnected`); a refused refresh is
+the engine's `unavailable.reconnect`; the kill switch is
 `unavailable.disabled`; a 429 or a `RATELIMITED` error says Linear is busy
 (`ext.linear.empty.rateLimited`); offline, a timeout or any other GraphQL
 `errors` array is the engine's `no-data`; nothing in the fragment is

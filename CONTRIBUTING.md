@@ -116,16 +116,22 @@ Strava. It needs `"engine": { "sdk": "^1.2.0" }` or later. The rules, all checke
   engine keeps both and your code never sees them, so declare them like the
   token: a data item with the same values whose `fields` name `client_id` (and
   `client_secret`). These providers, and `github`, need `"^1.6.0"`.
-- **One round of requests.** `request` gets the fragment, never an earlier
-  answer, so a request can't depend on another. Ask for everything in one
-  GraphQL query and filter in `select`.
+- **Two rounds of requests at most.** `request` gets the fragment, never an
+  answer. When a request depends on one (the account's id, then what that
+  account did), return it from the optional `followUp(results, ctx)` on the
+  widget or `followUp(results, ctx, params)` on the sheet (SDK 1.6.0). It is
+  pure, runs at most once, may only ask `network.fetch`, with keys the first
+  round did not use, and spends the same `perHour`. A throw or one bad query
+  skips the whole follow-up; `select` still runs, once, with every answer that
+  came back. A missing key means "not read": say "At least" or "can't read".
 - **Still no `fetch`.** Your code asks with a query, `{ capability:
   "network.fetch", key, params: { host, path, method, query?, body? } }`; the
   engine checks it (`checkFetchRequest`), attaches the token and returns
   `results["network.fetch"][key]` as `{ status, json }`, never headers. You
   never see the token. When the account is not connected the widget gets
   `unavailable.permission` (a client id the user has not entered yet
-  included); after a refused refresh, `unavailable.reconnect`;
+  included); after a refused refresh, `unavailable.reconnect` (a 401 after a
+  refresh that worked is a refused permission: `no-data`, still signed in);
   when Cadence turns the extension off, `unavailable.disabled`.
 - **A refused permission is an answer, not a lost sign-in.** A 403 with a JSON
   body, or a GraphQL 200 with `errors`, reaches your `select`. Give it its own

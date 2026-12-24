@@ -3,7 +3,7 @@
  * `FakeProviderOptions.respond`. Shapes follow the providers' public API
  * docs; every value is made up. The refusals matter most: a missing
  * permission is an answer the extension reads (`{ status, json }`), so the
- * account stays connected. Only a 401 can end a sign-in.
+ * account stays connected. Only a refused refresh ends a sign-in.
  */
 import type { FakeProviderReply } from "./fakeHost.js";
 

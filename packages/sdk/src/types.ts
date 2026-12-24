@@ -40,7 +40,8 @@ export const CONTRACT_VERSION = 1 as const;
  * (`OAuthProviderEntry`): without scopes (`scopes: []`), without PKCE (`pkce:
  * "none"`), and signed in to with the user's own OAuth client (`clientId`,
  * `clientSecret`), which the manifest declares as a Keychain data item. An
- * extension for such a provider declares `engine.sdk: "^1.6.0"`.
+ * extension for such a provider declares `engine.sdk: "^1.6.0"`. And
+ * `followUp`, one more round of `network.fetch` queries built from the first.
  */
 export const SDK_VERSION = "1.6.0";
 
@@ -316,8 +317,10 @@ export type CapabilityResults = Partial<Record<Exclude<CapabilityId, "network.fe
  *   extensions) the account is not connected. That includes a provider whose
  *   client id the user brings (`clientId: "user"`) and has not entered yet:
  *   both are put right on the same settings screen.
- * - `unavailable.reconnect` (1.2.0): the provider refused the refresh, or
- *   answered 401 after one; the token is deleted and the user must reconnect.
+ * - `unavailable.reconnect` (1.2.0): the provider refused the refresh; the
+ *   token is deleted and the user must reconnect. A 401 after a refresh that
+ *   worked is a refused permission, not a lost sign-in: `no-data`, and the
+ *   token is kept.
  * - `unavailable.disabled` (1.2.0): Cadence's kill switch turned the
  *   extension, or this version of it, off.
  *
@@ -566,6 +569,17 @@ export interface ExtensionWidgetProps<T> {
 export interface ExtensionWidget<T = unknown> {
   key: string;
   request: (ctx: TimesliceWidgetContext) => CapabilityQuery[];
+  /**
+   * 1.6.0, optional: a second and last round of `network.fetch` queries, built
+   * from the first round's answers (the account's id, then what it did). Pure
+   * and synchronous, like `request`. The engine calls it at most once per
+   * resolve, only when the first round answered something, and checks it with
+   * `checkFollowUp`: a throw or one bad query skips the whole follow-up. Then
+   * `select` runs once, with the answers of both rounds under their keys; a
+   * follow-up that was skipped or failed is a missing key, so say "At least"
+   * or "can't read", never "nothing". An engine before 1.6.0 never calls it.
+   */
+  followUp?: (results: CapabilityResults, ctx: TimesliceWidgetContext) => CapabilityQuery[];
   select: (results: CapabilityResults, ctx: TimesliceWidgetContext) => WidgetState<T>;
   fixtures: (seed: number, size: WidgetSize) => WidgetState<T>;
   Component: ComponentType<ExtensionWidgetProps<T>>;
@@ -595,6 +609,8 @@ export interface ExtensionDetailProps<T, P = unknown> {
 export interface ExtensionDetailSheet<T = unknown, P = unknown> {
   key: string;
   request: (params: P, ctx: DetailContext) => CapabilityQuery[];
+  /** 1.6.0, optional: as `ExtensionWidget.followUp`; `setParams` runs both rounds again. */
+  followUp?: (results: CapabilityResults, ctx: DetailContext, params: P) => CapabilityQuery[];
   select: (results: CapabilityResults, ctx: DetailContext, params: P) => WidgetState<T>;
   fixtures: (seed: number) => WidgetState<T>;
   Component: ComponentType<ExtensionDetailProps<T, P>>;
