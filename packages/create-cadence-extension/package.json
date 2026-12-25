@@ -1,0 +1,43 @@
+{
+  "name": "create-cadence-extension",
+  "version": "0.0.0",
+  "private": false,
+  "description": "Scaffold a Cadence extension: npx create-cadence-extension my-extension",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cadence-day/extensions.git",
+    "directory": "packages/create-cadence-extension"
+  },
+  "keywords": [
+    "cadence",
+    "cadence-extension",
+    "create",
+    "scaffold"
+  ],
+  "type": "module",
+  "bin": {
+    "create-cadence-extension": "./bin/create-cadence-extension.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@cadence-day/extensions-check": "0.3.0",
+    "@cadence-day/extensions-sdk": "0.3.0",
+    "@cadence-day/extensions-testing": "0.3.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
