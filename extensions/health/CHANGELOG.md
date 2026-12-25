@@ -1,5 +1,11 @@
 # @cadence-day/ext-health
 
+## 0.1.3
+
+### Patch Changes
+
+- cff2352: Reworded why Health is read: the hour you open and nearby hours, and 7 days of one metric. No change to what is asked for.
+
 ## 0.1.2
 
 ### Patch Changes
