@@ -1,6 +1,6 @@
 {
   "name": "create-cadence-extension",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "description": "Scaffold a Cadence extension: npx create-cadence-extension my-extension",
   "license": "Apache-2.0",
