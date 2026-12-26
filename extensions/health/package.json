@@ -1,6 +1,6 @@
 {
   "name": "@cadence-day/ext-health",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": false,
   "description": "Cadence Health extension: your Apple Health totals next to the hour you logged, and the last 7 days of each metric.",
   "license": "Apache-2.0",
