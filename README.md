@@ -10,6 +10,7 @@ these packages; it never downloads extension code at run time.
 | `packages/sdk` | `@cadence-day/extensions-sdk`: types, `defineExtension`, the capability catalogue | publishable, `0.x` |
 | `packages/testing` | `@cadence-day/extensions-testing`: fake host and preview | publishable, `0.x` |
 | `packages/check` | `@cadence-day/extensions-check`: manifest validator and source scan | publishable, `0.x` |
+| `packages/create-cadence-extension` | `create-cadence-extension`: `npx create-cadence-extension` scaffolds a new extension | publishable, own `0.x` version |
 | `extensions/calendar` | `@cadence-day/ext-calendar`: the Calendar reference extension | publishable, own `0.x` version |
 | `extensions/health` | `@cadence-day/ext-health`: the Health (HealthKit) reference extension | publishable, own `0.x` version |
 | `extensions/location` | `@cadence-day/ext-location`: the Location reference extension | publishable, own `0.x` version |
@@ -28,6 +29,18 @@ SDK 1.4.0 `Map` draws markers with a radius and coloured routes, an
 extension can open the engine's full-screen map (`openFullscreenMap`),
 `location.segments` takes a `day` window and extra `fields`, and
 `format.distance` writes distances in the user's units.
+
+## Create an extension
+
+```bash
+npx create-cadence-extension my-extension
+```
+
+A wizard asks for the name, template (a widget, a widget with a detail sheet,
+a Tier 1 metric card, or a widget with preferences), TypeScript or JavaScript
+and the capabilities to request, then writes a project whose tests and checker
+pass from the first run. `--yes` and flags make it non-interactive. See
+[docs/create-cadence-extension.md](docs/create-cadence-extension.md).
 
 ## Develop
 

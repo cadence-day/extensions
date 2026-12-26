@@ -50,6 +50,8 @@ runs the fake-host tests in `packages/testing` (`scripts/ci/ext-checks.mjs`).
 ## Layout
 
 `packages/sdk`, `packages/testing`, `packages/check` (extracted unchanged from the app's incubation copy),
+`packages/create-cadence-extension` (the `npx` scaffolder: plain `.mjs`, no runtime dependency, its
+templates in `templates/`; its catalogue must stay inside the SDK's, which its tests check),
 `extensions/*` (one workspace per extension), `scripts/ci/` (DCO check and
 stubs, with `node:test` tests), `.github/` (workflows, PR template, CODEOWNERS).
 
